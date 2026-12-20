@@ -1,6 +1,6 @@
 /* LOCALMATCH — service worker: app shell offline + atualização em segundo plano.
  * Chamadas à API (POST no Apps Script) nunca passam pelo cache. */
-const VERSION = 'lm-v0.2.1';
+const VERSION = 'lm-v0.2.2';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {

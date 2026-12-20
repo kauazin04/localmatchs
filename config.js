@@ -4,5 +4,5 @@
  * (Implantar → Gerenciar implantações → copiar URL do app da Web).
  */
 window.LM_CONFIG = {
-  API_URL: ''
+  API_URL: 'https://script.google.com/macros/s/AKfycbyYc9Rem9jcy15z8tsHZHrPkIAhbpyFCSHwhKoFnuUHiQ4MK-M9WlRGpdOiGe9tmJBqXA/exec'
 };
