@@ -1,0 +1,987 @@
+/* LOCALMATCH — front-end (PWA). O mesmo arquivo roda dentro do Apps Script (HtmlService). */
+(() => {
+'use strict';
+
+/* =========================================================================
+ * Configuração e estado
+ * ========================================================================= */
+const CFG = window.LM_CONFIG || {};
+const HAS_GAS = !!(window.google && google.script && google.script.run);
+const $ = (s, root = document) => root.querySelector(s);
+const app = $('#app');
+
+const qs = new URLSearchParams(location.search);
+const clean = v => String(v || '').replace(/[^A-Za-z0-9_-]/g, '');
+const boot = window.LM_BOOT || { venueId: clean(qs.get('venue')), qrToken: clean(qs.get('qr')), waiterToken: clean(qs.get('garcom')) };
+if (!boot.venueId && sessionStorage.getItem('lm_pending_qr')) {
+  try { Object.assign(boot, JSON.parse(sessionStorage.getItem('lm_pending_qr'))); } catch (e) {}
+}
+if (boot.venueId && boot.qrToken) sessionStorage.setItem('lm_pending_qr', JSON.stringify({ venueId: boot.venueId, qrToken: boot.qrToken }));
+if (location.search && !window.LM_BOOT) { try { history.replaceState({}, '', location.pathname); } catch (e) {} }
+
+let token = localStorage.getItem('lm_token') || '';
+let me = null, view = 'home', authMode = 'login';
+let currentVenue = null, checkin = null, discovery = [], discoverIndex = 0, swipeBusy = false;
+let activeMatch = null, chatPerson = null, chatEndsAt = 0;
+let chatTimer = null, chatTick = null, notificationTimer = null, waiterTimer = null, venueStatusTimer = null, slideTimer = null;
+let chatPollLock = false, notificationPollLock = false, unread = 0, lastNoticeId = null;
+let waiterToken = boot.waiterToken || '';
+let installPrompt = null;
+
+/* =========================================================================
+ * Utilitários
+ * ========================================================================= */
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtDate = s => { try { return new Date(s).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+const fmtTime = s => { try { return new Date(s).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+const money = n => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const minutesLeft = iso => Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 60000));
+const firstName = n => String(n || '').split(' ')[0];
+const stars = avg => { const r = Math.round(Number(avg) || 0); return '★'.repeat(r) + '☆'.repeat(5 - r); };
+const hue = id => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) % 360; return 330 + (h % 50); };
+const coverStyle = id => `background:radial-gradient(80% 90% at 20% 10%,hsl(${hue(id)} 85% 32%),transparent 70%),radial-gradient(70% 80% at 90% 100%,hsl(${hue(id) + 20} 80% 22%),transparent 70%),#140608`;
+
+/* Ícones (SVG 24x24) */
+const ICONS = {
+  flame: '<path d="M12 2.5c.9 3.6 5.8 5.7 5.8 11.2a5.8 5.8 0 0 1-11.6 0c0-2.9 1.7-4.8 3-5.8.1 2 1 3.1 2.3 3.2-.9-3.5.2-6.4.5-8.6z"/>',
+  heart: '<path d="M12 20.3s-7.6-4.6-9.4-9.2C1.3 7.7 3.6 4.3 7.1 4.3c2 0 3.6 1.1 4.9 2.9 1.3-1.8 2.9-2.9 4.9-2.9 3.5 0 5.8 3.4 4.5 6.8-1.8 4.6-9.4 9.2-9.4 9.2z"/>',
+  x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  star: '<path d="M12 3.3l2.7 5.5 6 .9-4.4 4.2 1.1 6-5.4-2.9-5.4 2.9 1.1-6-4.4-4.2 6-.9z"/>',
+  chat: '<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 3.5V17H6.5A2.5 2.5 0 0 1 4 14.5z"/><path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.3-3.7 4.2-5.5 7.5-5.5s6.2 1.8 7.5 5.5"/>',
+  pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  glass: '<path d="M5 4h14l-7 8.5zM12 12.5V20M8 20h8M8.5 8h7"/>',
+  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 21a2 2 0 0 0 4 0"/>',
+  sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  back: '<path d="M19 12H5M11 5.5L4.5 12l6.5 6.5"/>',
+  send: '<path d="M4.5 12L20 4.5 15.5 20l-3-6.5z"/><path d="M12.5 13.5L20 4.5"/>',
+  more: '<circle cx="12" cy="5.5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="18.5" r="1.4"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.2"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4 7.5l8 5.5 8-5.5"/>',
+  lock: '<rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  id: '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="11" r="2"/><path d="M5.8 16c.6-1.4 1.8-2 3.2-2s2.6.6 3.2 2M14.5 10h4M14.5 13.5h3"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  camera: '<path d="M4 8.5h3l2-2.5h6l2 2.5h3V19H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  qr: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM14 18.5V20M20 14v1.5"/>',
+  store: '<path d="M4 9.5L5.5 4h13L20 9.5M4 9.5h16M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M5.5 12.5V20h13v-7.5M10 20v-4.5h4V20"/>',
+  shield: '<path d="M12 3l7.5 3v5.5c0 4.5-3.2 8-7.5 9.5-4.3-1.5-7.5-5-7.5-9.5V6z"/><path d="M9 12l2 2 4-4"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  checks: '<path d="M2.5 12.5l4 4L15 8M10.5 15.5l1 1L21.5 8"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  refresh: '<path d="M20 11.5a8 8 0 1 1-2.4-5.7M20 4.5v5h-5"/>',
+  logout: '<path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14M10 16.5L5.5 12 10 7.5M5.5 12H15"/>',
+  trash: '<path d="M4.5 6.5h15M9.5 6.5v-2h5v2M6.5 6.5l1 13.5h9l1-13.5"/>',
+  chev: '<path d="M9 5.5l6.5 6.5L9 18.5"/>',
+  bolt: '<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z"/>',
+  users: '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c1-3.3 3.4-5 6.5-5s5.5 1.7 6.5 5M16 5.2a3.5 3.5 0 0 1 0 6.6M18 14.8c1.8.6 3 2.2 3.5 4.7"/>',
+  link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>',
+  image: '<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 4 4 3-3 4 4"/>',
+  flag: '<path d="M5 21V4M5 4.5h11l-2 4 2 4H5"/>',
+  ban: '<circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/>',
+  download: '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
+  sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
+  chart: '<path d="M4 20V11M10 20V5M16 20v-8M21 20H3"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  gps: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+};
+const FILLED = new Set(['flame', 'more']);
+const icon = (name, cls = '') => `<svg class="ic ${FILLED.has(name) ? 'fill ' : ''}${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+const iconFill = (name, cls = '') => `<svg class="ic fill ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+
+const LOGO = `<svg class="logo-pin" viewBox="0 0 64 80" aria-hidden="true"><defs><linearGradient id="lmg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff4058"/><stop offset="1" stop-color="#b3001b"/></linearGradient></defs><path d="M32 78S5 50.5 5 30a27 27 0 0 1 54 0c0 20.5-27 48-27 48z" fill="url(#lmg)"/><path d="M32 11.5c1.6 6.6 11.4 10.4 11.4 20.6a11.4 11.4 0 0 1-22.8 0c0-5.4 3.2-9 5.6-10.8.2 3.8 2 5.8 4.4 6-1.7-6.6.4-12 1.4-15.8z" fill="#0b0b0c"/><path d="M32.6 29.5c.6 2.6 4.4 4 4.4 8a5 5 0 0 1-10 0c0-2.2 1.3-3.6 2.3-4.3.1 1.5.8 2.3 1.7 2.4-.6-2.6.3-4.6 1.6-6.1z" fill="#ff2a46"/></svg>`;
+const WORDMARK = (cls = '') => `<div class="wordmark ${cls}">Local<em>match</em></div>`;
+const WAVES = `<svg class="waves" viewBox="0 0 400 200" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="lmw" x1="0" x2="1"><stop offset="0" stop-color="#ff1a3c" stop-opacity="0"/><stop offset=".55" stop-color="#ff1a3c"/><stop offset="1" stop-color="#ff1a3c" stop-opacity=".1"/></linearGradient><filter id="lmb"><feGaussianBlur stdDeviation="7"/></filter></defs><path d="M-20 150C70 100 170 190 420 95" stroke="url(#lmw)" stroke-width="22" fill="none" filter="url(#lmb)" opacity=".55"/><path d="M-20 160C90 120 210 205 420 115" stroke="url(#lmw)" stroke-width="2.2" fill="none"/><path d="M-20 172C110 140 230 215 420 135" stroke="url(#lmw)" stroke-width="1.2" fill="none" opacity=".7"/><path d="M-20 186C130 160 250 222 420 156" stroke="url(#lmw)" stroke-width=".8" fill="none" opacity=".5"/></svg>`;
+
+function toast(msg, error = false) {
+  document.querySelectorAll('.toast').forEach(t => t.remove());
+  const el = document.createElement('div');
+  el.className = 'toast' + (error ? ' error' : '');
+  el.setAttribute('role', error ? 'alert' : 'status');
+  el.innerHTML = icon(error ? 'info' : 'check', 'sm') + `<span>${esc(msg)}</span>`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3800);
+}
+
+/* =========================================================================
+ * API: google.script.run (dentro do Apps Script) ou fetch (PWA hospedado)
+ * ========================================================================= */
+function rpc(action, payload = {}) {
+  const body = Object.assign({}, payload, { token });
+  if (HAS_GAS) {
+    return new Promise((resolve, reject) => {
+      google.script.run
+        .withSuccessHandler(r => (r && r.ok) ? resolve(r.data) : reject(new Error((r && r.error) || 'Falha na operação.')))
+        .withFailureHandler(e => reject(new Error((e && e.message) || String(e))))
+        .api(action, body);
+    });
+  }
+  if (!CFG.API_URL) return Promise.reject(new Error('API não configurada. Preencha API_URL em config.js.'));
+  return fetch(CFG.API_URL, {
+    method: 'POST',
+    // text/plain evita o preflight CORS, que o Apps Script não responde.
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ lm: 'api', action, payload: body }),
+    redirect: 'follow',
+  }).then(r => {
+    if (!r.ok) throw new Error('Servidor indisponível (' + r.status + ').');
+    return r.json().catch(() => { throw new Error('Resposta inválida do servidor. Confira se a implantação está como "Qualquer pessoa".'); });
+  }).then(r => {
+    if (r && r.ok) return r.data;
+    throw new Error((r && r.error) || 'Falha na operação.');
+  }, e => {
+    if (e instanceof TypeError) throw new Error(navigator.onLine ? 'Não foi possível conectar ao servidor.' : 'Você está sem internet.');
+    throw e;
+  });
+}
+const isAuthError = e => /sess[aã]o expirou|fa[çc]a login|conta indispon/i.test(String(e && e.message));
+
+/* =========================================================================
+ * Telas sem login: splash, onboarding, autenticação, localização
+ * ========================================================================= */
+function splash() {
+  app.innerHTML = `<div class="splash"><div class="lights"></div><div class="brand-stack">${LOGO}${WORDMARK()}<p class="tag">Encontre pessoas nas festas da sua cidade.</p><div class="loader"></div></div></div>`;
+}
+
+const SLIDES = [
+  ['Viva a festa', 'com novas conexões', 'Conheça pessoas, faça amizades e aproveite ainda mais a noite.'],
+  ['Só quem está', 'no mesmo lugar', 'Faça check-in pelo QR Code do bar e veja quem está curtindo a mesma festa que você.'],
+  ['Deu match?', 'Corre que é rápido', 'A conversa dura 30 minutos. Combine de se encontrar enquanto a noite está acontecendo.'],
+];
+function onboardingRender() {
+  clearTimers();
+  app.innerHTML = `<div class="scene"><div class="lights"></div><div class="crowd"></div>${WAVES}
+    <div class="onb-top"><div class="brand-stack">${LOGO}${WORDMARK()}</div></div>
+    <div class="onb">
+      <div class="slides" id="slides">${SLIDES.map(s => `<div class="slide"><div class="bar"></div><h1 class="display">${esc(s[0])}<br>${esc(s[1])}</h1><p>${esc(s[2])}</p></div>`).join('')}</div>
+      <div class="dots" id="dots">${SLIDES.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>
+      <div class="stack"><button class="btn" data-mode="register">Criar conta</button><button class="btn outline" data-mode="login">Entrar</button></div>
+      <p class="legal">Ao continuar, você concorda com nossos Termos de Uso e Política de Privacidade.<br>Exclusivo para maiores de 18 anos.</p>
+    </div></div>`;
+  const slides = $('#slides'), dots = [...document.querySelectorAll('#dots i')];
+  let i = 0;
+  slides.addEventListener('scroll', () => { const n = Math.round(slides.scrollLeft / slides.clientWidth); if (n !== i) { i = n; dots.forEach((d, k) => d.classList.toggle('on', k === i)); } }, { passive: true });
+  slideTimer = setInterval(() => { if (!document.body.contains(slides)) return clearInterval(slideTimer); slides.scrollTo({ left: ((i + 1) % SLIDES.length) * slides.clientWidth, behavior: 'smooth' }); }, 4500);
+}
+
+function field(iconName, inputHtml, label = '') {
+  return `<div class="field">${label ? `<label>${label}</label>` : ''}<div class="input">${iconName ? icon(iconName, 'sm') : ''}${inputHtml}</div></div>`;
+}
+function passwordField(name, placeholder, auto) {
+  return `<div class="field"><div class="input">${icon('lock', 'sm')}<input name="${name}" type="password" placeholder="${placeholder}" minlength="8" required autocomplete="${auto}"><button type="button" class="peek" data-action="peek" aria-label="Mostrar senha">${icon('eye', 'sm')}</button></div></div>`;
+}
+function authRender() {
+  clearTimers();
+  const titles = { login: 'Entre e faça parte da festa!', register: 'Crie sua conta e chegue chegando.', forgot: 'Vamos recuperar seu acesso.', reset: 'Defina uma nova senha.' };
+  const qrBanner = boot.venueId && boot.qrToken ? `<div class="qr-banner">${icon('qr')}<span>Entre na sua conta para concluir o check-in neste bar.</span></div>` : '';
+  app.innerHTML = `<div class="scene"><div class="lights" style="opacity:.6"></div>${WAVES}
+    <div class="auth">
+      <button class="icon-btn back" data-action="to-onboarding" aria-label="Voltar">${icon('back')}</button>
+      <div class="auth-head">${LOGO.replace('class="logo-pin"', 'class="logo-pin" style="width:52px"')}${WORDMARK()}<p>${titles[authMode]}</p></div>
+      ${qrBanner}${authFormHtml()}
+    </div></div>`;
+}
+function authFormHtml() {
+  if (authMode === 'login') return `<form class="form" data-form="login">
+      ${field('mail', '<input name="email" type="email" placeholder="Seu e-mail" autocomplete="email" required>')}
+      ${passwordField('password', 'Sua senha', 'current-password')}
+      <label class="check"><input type="checkbox" name="remember" checked> Manter conectado neste aparelho</label>
+      <button class="btn">Entrar</button>
+      <div class="divider">ou</div>
+      <div class="auth-links"><button type="button" class="link" data-mode="register">Criar conta</button><button type="button" class="link plain" data-mode="forgot">Esqueceu sua senha?</button></div>
+    </form>`;
+  if (authMode === 'register') return `<form class="form" data-form="register">
+      ${field('user', '<input name="name" placeholder="Nome completo" required maxlength="100" autocomplete="name">')}
+      ${field('id', '<input name="cpf" inputmode="numeric" placeholder="CPF" maxlength="14" required data-mask="cpf">')}
+      ${field('mail', '<input name="email" type="email" placeholder="E-mail" required autocomplete="email">')}
+      ${field('calendar', '<input name="birthDate" type="date" required>', 'Data de nascimento')}
+      <div class="grid2">
+        ${field('', `<select name="gender" required><option value="">Selecione</option>${GENDERS.map(g => `<option>${g}</option>`).join('')}</select>`, 'Eu sou')}
+        ${field('', `<select name="interest" required><option value="">Selecione</option>${INTERESTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>`, 'Quero conhecer')}
+      </div>
+      ${passwordField('password', 'Senha (mín. 8 caracteres)', 'new-password')}
+      <label class="check"><input type="checkbox" name="terms" required> <span>Tenho 18 anos ou mais e aceito os Termos de Uso e a Política de Privacidade.</span></label>
+      <button class="btn">Criar conta</button>
+      <div class="auth-links"><button type="button" class="link plain" data-mode="login">Já tenho conta</button></div>
+    </form>`;
+  if (authMode === 'forgot') return `<form class="form" data-form="forgot">
+      <p class="lead center">Informe seu e-mail. Se houver uma conta, enviaremos um código de 6 dígitos.</p>
+      ${field('mail', '<input name="email" type="email" placeholder="Seu e-mail" required>')}
+      <button class="btn">Enviar código</button>
+      <div class="auth-links"><button type="button" class="link plain" data-mode="reset">Já tenho um código</button><button type="button" class="link plain" data-mode="login">Voltar ao login</button></div>
+    </form>`;
+  return `<form class="form" data-form="reset">
+      ${field('mail', '<input name="email" type="email" placeholder="Seu e-mail" required>')}
+      ${field('lock', '<input name="code" inputmode="numeric" placeholder="Código de 6 dígitos" minlength="6" maxlength="6" required>')}
+      ${passwordField('password', 'Nova senha', 'new-password')}
+      <button class="btn">Alterar senha</button>
+      <div class="auth-links"><button type="button" class="link plain" data-mode="login">Voltar ao login</button></div>
+    </form>`;
+}
+function locationAskRender(next) {
+  app.innerHTML = `<div class="scene"><div class="map-grid"></div><div class="onb" style="justify-content:center;text-align:center">
+    <div class="pin-pulse" style="margin-bottom:60px">${iconFill('pin')}</div>
+    <h1 class="display">Compartilhe sua<br>localização</h1>
+    <p class="lead" style="margin:12px auto 34px;max-width:300px">Assim confirmamos que você está mesmo no bar e mostramos quem está na mesma festa.</p>
+    <div class="stack"><button class="btn" data-action="geo-allow">Permitir acesso</button><button class="link plain" data-action="geo-skip">Agora não</button></div>
+    <p class="legal">Sua localização só é usada no check-in e não fica salva no seu perfil.</p>
+  </div></div>`;
+  locationAskRender.next = next;
+}
+async function maybeAskLocation() {
+  if (localStorage.getItem('lm_geo_asked') || boot.venueId || !navigator.geolocation) return false;
+  try { if (navigator.permissions) { const p = await navigator.permissions.query({ name: 'geolocation' }); if (p.state !== 'prompt') { localStorage.setItem('lm_geo_asked', '1'); return false; } } } catch (e) {}
+  return true;
+}
+
+/* =========================================================================
+ * Casca do app (topo + barra inferior)
+ * ========================================================================= */
+const GENDERS = ['Homem', 'Mulher', 'Não binário', 'Outro'];
+const INTERESTS = [['Todos', 'Todos'], ['Homem', 'Homens'], ['Mulher', 'Mulheres'], ['Não binário', 'Pessoas não binárias'], ['Outro', 'Outro']];
+function tabs() {
+  if (me.role === 'owner') return [['bar', 'Painel', 'store'], ['waiter', 'Pedidos', 'glass'], ['notifications', 'Avisos', 'bell'], ['profile', 'Perfil', 'user']];
+  if (me.role === 'admin') return [['admin', 'Admin', 'shield'], ['bar', 'Meu bar', 'store'], ['notifications', 'Avisos', 'bell'], ['profile', 'Perfil', 'user']];
+  return [['home', 'Descobrir', 'flame'], ['venues', 'Bares', 'pin'], ['matches', 'Matches', 'chat'], ['drinks', 'Bebidas', 'glass'], ['profile', 'Perfil', 'user']];
+}
+const TAB_OF = { venue: 'venues', chat: 'matches', credits: 'profile', discover: 'home' };
+function shell(body, opts = {}) {
+  const active = TAB_OF[view] || view;
+  const client = me.role !== 'owner' && me.role !== 'admin';
+  const header = client
+    ? `<header class="topbar"><button class="icon-btn" data-view="notifications" aria-label="Avisos">${icon('bell')}${unread ? '<span class="dot-badge"></span>' : ''}</button><div class="mid">${iconFill('flame')}</div><button class="icon-btn" data-view="profile" aria-label="Preferências">${icon('sliders')}</button></header>`
+    : `<header class="topbar" style="grid-template-columns:1fr 44px"><div class="mid" style="justify-content:flex-start;padding-left:8px">${iconFill('flame')}${WORDMARK('sm')}</div><button class="icon-btn" data-action="logout" aria-label="Sair">${icon('logout')}</button></header>`;
+  const tabbar = `<nav class="tabbar" aria-label="Navegação principal">${tabs().map(([v, l, i]) => `<button data-view="${v}" class="${active === v ? 'on' : ''}" aria-current="${active === v ? 'page' : 'false'}">${icon(i)}<span>${l}</span>${v === 'notifications' && unread ? '<span class="dot-badge"></span>' : ''}</button>`).join('')}</nav>`;
+  app.innerHTML = `<div class="shell ${opts.wide || !client ? 'wide' : ''}">${header}<main class="page">${body}</main></div>${tabbar}`;
+  window.scrollTo(0, 0);
+}
+function pageHead(eyebrow, title, lead = '') {
+  return `<div class="page-head">${eyebrow ? `<div class="eyebrow">${esc(eyebrow)}</div>` : ''}<h1 class="title">${title}</h1>${lead ? `<p class="lead">${esc(lead)}</p>` : ''}</div>`;
+}
+function empty(iconName, title, desc, action = '') {
+  return `<div class="empty">${icon(iconName)}<b>${esc(title)}</b>${esc(desc)}${action}</div>`;
+}
+
+/* folha inferior (modal) */
+function sheet(html) {
+  closeSheet();
+  const bg = document.createElement('div');
+  bg.className = 'sheet-bg'; bg.id = 'lm-sheet';
+  bg.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>${html}</div>`;
+  bg.addEventListener('click', e => { if (e.target === bg) closeSheet(); });
+  app.appendChild(bg);
+  return bg;
+}
+function closeSheet() { $('#lm-sheet')?.remove(); }
+function ask(title, text, okLabel = 'Confirmar', danger = false) {
+  return new Promise(resolve => {
+    const bg = sheet(`<h2>${esc(title)}</h2><p class="lead">${esc(text)}</p><div class="stack"><button class="btn ${danger ? 'danger' : ''}" data-ok>${esc(okLabel)}</button><button class="btn ghost" data-cancel>Cancelar</button></div>`);
+    bg.querySelector('[data-ok]').onclick = e => { e.stopPropagation(); closeSheet(); resolve(true); };
+    bg.querySelector('[data-cancel]').onclick = e => { e.stopPropagation(); closeSheet(); resolve(false); };
+  });
+}
+
+/* =========================================================================
+ * Roteamento
+ * ========================================================================= */
+async function renderView(v) {
+  clearViewTimers();
+  closeSheet();
+  view = v;
+  if (!me) return authRender();
+  const routes = { home: renderHome, discover: renderHome, venues: renderVenues, venue: renderVenue, matches: renderMatches, chat: renderChat, profile: renderProfile, drinks: renderDrinks, bar: renderBar, waiter: renderWaiter, admin: renderAdmin, credits: renderCredits, notifications: renderNotifications };
+  return (routes[v] || renderHome)();
+}
+
+/* =========================================================================
+ * Descobrir (início do cliente)
+ * ========================================================================= */
+async function renderHome() {
+  if (me.role === 'owner') { view = 'bar'; return renderBar(); }
+  if (me.role === 'admin') { view = 'admin'; return renderAdmin(); }
+  checkin = await rpc('checkin.mine');
+  if (!checkin) return renderNoCheckin();
+  if (!checkin.nightPhoto) {
+    shell(checkinBar() + `<div class="card glow hero-card"><div class="pin-pulse">${icon('camera')}</div><div class="eyebrow">Antes de começar</div><h1 class="title" style="margin-top:6px">Mostre sua <em>noite.</em></h1><p class="muted">Adicione uma foto atual, aí no rolê. Ela só aparece para quem está com check-in ativo neste mesmo bar e some quando a noite acaba.</p><button class="btn" data-action="night-photo">${icon('camera', 'sm')} Adicionar foto da noite</button></div>`);
+    return;
+  }
+  try { discovery = await rpc('discover.list'); discoverIndex = 0; }
+  catch (err) {
+    if (/foto da noite/i.test(err.message)) { checkin.nightPhoto = ''; return renderHome(); }
+    throw err;
+  }
+  renderDeck();
+}
+function renderNoCheckin() {
+  const incomplete = !me.gender || !me.interest;
+  shell(`${incomplete ? `<button class="item" data-view="profile" style="margin-bottom:14px;border-color:#ffc44d55"><span class="item-ic" style="background:#ffc44d1a;color:var(--yellow)">${icon('sliders')}</span><span class="grow"><b>Complete seu perfil</b><small>Informe gênero e quem quer conhecer para liberar o check-in.</small></span>${icon('chev', 'chev')}</button>` : ''}
+    <div class="card glow hero-card"><div class="pin-pulse">${iconFill('pin')}</div>
+      <div class="eyebrow">Check-in necessário</div>
+      <h1 class="display" style="margin-top:8px">Em qual festa<br>você <em>está?</em></h1>
+      <p class="muted">Escaneie o QR Code do LOCALMATCH na entrada do bar. O app confirma sua localização num raio de até 150 m.</p>
+      <div class="stack" style="margin-top:20px"><button class="btn" data-action="scan-help">${icon('qr', 'sm')} Como fazer check-in</button><button class="btn outline" data-view="venues">Explorar bares</button></div>
+    </div>
+    <div class="feature-row">
+      <div class="feature">${icon('users')}<b>Ao vivo</b><span>Só quem está no mesmo bar</span></div>
+      <div class="feature">${icon('clock')}<b>30 min</b><span>De conversa por match</span></div>
+      <div class="feature">${icon('star')}<b>R$ 0,50</b><span>Super Match inicial</span></div>
+    </div>
+    <button class="item" data-view="bar" style="margin-top:14px"><span class="item-ic">${icon('store')}</span><span class="grow"><b>Tem um bar?</b><small>Cadastre seu estabelecimento no LOCALMATCH.</small></span>${icon('chev', 'chev')}</button>`);
+}
+function checkinBar() {
+  if (!checkin) return '';
+  return `<div class="checkin-bar"><span class="live"></span><div class="grow"><b>${esc(checkin.venueName)}</b><small>${checkin.presentCount ? esc(checkin.presentCount) + ' pessoas agora · ' : ''}até ${fmtTime(checkin.expiresAt)}</small></div><button class="icon-btn" data-action="night-photo" aria-label="Trocar foto da noite" style="width:38px;height:38px">${icon('camera', 'sm')}</button><button class="btn ghost sm" data-action="leave-checkin">Sair</button></div>`;
+}
+function personCard(p, back = false) {
+  if (!p) return '';
+  return `<article class="swipe-card ${back ? 'back' : ''}" ${back ? 'aria-hidden="true"' : `data-person="${esc(p.id)}"`}>
+    ${p.photo ? `<img src="${esc(p.photo)}" alt="Foto de ${esc(p.name)}" draggable="false">` : `<div class="no-photo">${icon('image', 'lg')}</div>`}
+    <div class="card-shade"></div>
+    ${back ? '' : `<div class="stamp like">Curtir</div><div class="stamp nope">Passar</div><div class="stamp super">Super</div>`}
+    ${p.superMatch ? `<div class="card-top"><span class="chip red">${icon('star')} Te deu Super Match</span></div>` : ''}
+    <div class="card-info"><div class="card-name">${esc(p.name)}, ${esc(p.age)} <span class="verified" title="Check-in confirmado por GPS">${icon('check')}</span></div>
+      <div class="card-meta">${icon('pin')} Aqui no ${esc(checkin ? checkin.venueName : 'bar')}</div>
+      ${p.bio ? `<div class="card-bio">${esc(p.bio)}</div>` : ''}
+      ${back ? '' : `<button class="icon-btn" data-action="person-info" aria-label="Ver perfil">${icon('info')}</button>`}</div>
+  </article>`;
+}
+function renderDeck() {
+  const p = discovery[discoverIndex];
+  if (!p) {
+    shell(checkinBar() + empty('users', 'Você viu todo mundo por aqui', 'Novas pessoas aparecem conforme entram no bar e fazem check-in.', `<button class="btn" data-action="refresh-discover">${icon('refresh', 'sm')} Atualizar</button>`));
+    return;
+  }
+  const left = discovery.length - discoverIndex;
+  shell(`${checkinBar()}
+    <div class="deck">${personCard(discovery[discoverIndex + 1], true)}${personCard(p)}</div>
+    <div class="deck-actions">
+      <button class="ra nope" data-action="swipe-left" aria-label="Passar">${icon('x', 'lg')}</button>
+      <button class="ra star" data-action="swipe-super" aria-label="Super Match">${icon('star')}</button>
+      <button class="ra like" data-action="swipe-right" aria-label="Curtir">${iconFill('heart')}</button>
+      <button class="ra drink" data-action="send-drink" aria-label="Enviar uma bebida">${icon('glass')}</button>
+    </div>
+    <p class="deck-hint">${left} ${left === 1 ? 'pessoa disponível' : 'pessoas disponíveis'} · arraste para os lados ou use os botões</p>`);
+  bindDeck();
+}
+function bindDeck() {
+  const card = $('.swipe-card:not(.back)');
+  if (!card) return;
+  let sx = 0, sy = 0, dx = 0, dy = 0, dragging = false;
+  card.addEventListener('pointerdown', e => {
+    if (e.target.closest('button') || swipeBusy) return;
+    dragging = true; sx = e.clientX; sy = e.clientY; dx = dy = 0;
+    card.setPointerCapture(e.pointerId); card.style.transition = 'none';
+  });
+  card.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    dx = e.clientX - sx; dy = e.clientY - sy;
+    card.style.transform = `translate(${dx}px,${dy}px) rotate(${dx / 16}deg)`;
+    card.style.setProperty('--like', Math.max(0, Math.min(1, dx / 110)));
+    card.style.setProperty('--nope', Math.max(0, Math.min(1, -dx / 110)));
+    card.style.setProperty('--super', Math.max(0, Math.min(1, (-dy - Math.abs(dx)) / 120)));
+  });
+  const end = () => {
+    if (!dragging) return;
+    dragging = false; card.style.transition = '';
+    if (dx > 110) return swipe('right');
+    if (dx < -110) return swipe('left');
+    if (dy < -140 && Math.abs(dx) < 80) return swipe('super');
+    card.style.transform = ''; ['--like', '--nope', '--super'].forEach(k => card.style.setProperty(k, 0));
+  };
+  card.addEventListener('pointerup', end);
+  card.addEventListener('pointercancel', end);
+}
+async function swipe(direction) {
+  const p = discovery[discoverIndex];
+  const card = $('.swipe-card:not(.back)');
+  if (!p || swipeBusy) return;
+  swipeBusy = true;
+  try {
+    if (direction === 'super') {
+      const c = await rpc('billing.credits');
+      if (c.credits < 1) {
+        if (card) { card.style.transform = ''; card.style.setProperty('--super', 0); }
+        toast('Você não tem Super Matches. Que tal comprar alguns?', true);
+        swipeBusy = false; return renderView('credits');
+      }
+    }
+    if (card) {
+      const fly = { right: 'translate(140%,-6%) rotate(24deg)', left: 'translate(-140%,-6%) rotate(-24deg)', super: 'translate(0,-140%)' }[direction];
+      card.style.setProperty(direction === 'right' ? '--like' : direction === 'left' ? '--nope' : '--super', 1);
+      card.style.transform = fly; card.style.opacity = '0';
+    }
+    const r = await rpc('social.swipe', { targetId: p.id, direction });
+    discoverIndex++;
+    swipeBusy = false;
+    if (r.match) return showMatch(p, r.match);
+    renderDeck();
+  } catch (e) {
+    swipeBusy = false;
+    toast(e.message, true);
+    renderDeck();
+  }
+}
+function showMatch(person, match) {
+  const mine = (checkin && checkin.nightPhoto) || me.photo;
+  const el = document.createElement('div');
+  el.className = 'match-screen';
+  el.innerHTML = `<svg class="big-heart" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${ICONS.heart.match(/d="([^"]+)"/)[1]}"/></svg>
+    ${iconFill('flame', 'flame')}
+    <h1 class="match-title">É <em>match!</em></h1><p class="lead">Vocês curtiram um ao outro.<br>A conversa fica aberta por 30 minutos.</p>
+    <div class="match-pair"><div class="ph">${mine ? `<img src="${esc(mine)}" alt="Você">` : icon('user', 'lg')}</div><div class="ph">${person.photo ? `<img src="${esc(person.photo)}" alt="${esc(person.name)}">` : icon('user', 'lg')}</div>${iconFill('heart', 'heart')}</div>
+    <div class="stack"><button class="btn" data-chat="${esc(match.id)}">${icon('chat', 'sm')} Enviar mensagem</button><button class="btn outline" data-action="close-match">Continuar explorando</button></div>`;
+  app.appendChild(el);
+  if (navigator.vibrate) navigator.vibrate([60, 40, 120]);
+}
+function personInfo() {
+  const p = discovery[discoverIndex];
+  if (!p) return;
+  sheet(`${p.photo ? `<img src="${esc(p.photo)}" alt="" style="width:100%;height:300px;object-fit:cover;border-radius:20px;margin-bottom:16px">` : ''}
+    <h2 style="font-style:normal;font-family:var(--body);font-weight:700">${esc(p.name)}, ${esc(p.age)}</h2>
+    <div class="chips" style="margin:8px 0 14px"><span class="chip">${icon('pin')} ${esc(checkin ? checkin.venueName : '')}</span>${p.gender ? `<span class="chip">${icon('user')} ${esc(p.gender)}</span>` : ''}<span class="chip green">${icon('shield')} Check-in confirmado</span>${p.superMatch ? `<span class="chip red">${icon('star')} Super Match</span>` : ''}</div>
+    <h3 class="h3">Sobre</h3><p class="lead" style="margin:4px 0 18px">${esc(p.bio || 'Aproveitando a noite.')}</p>
+    <div class="deck-actions"><button class="ra nope" data-action="swipe-left" aria-label="Passar">${icon('x', 'lg')}</button><button class="ra star" data-action="swipe-super" aria-label="Super Match">${icon('star')}</button><button class="ra like" data-action="swipe-right" aria-label="Curtir">${iconFill('heart')}</button><button class="ra drink" data-action="send-drink" aria-label="Enviar bebida">${icon('glass')}</button></div>`);
+}
+async function sendDrinkUi() {
+  const p = discovery[discoverIndex];
+  if (!p) return;
+  const items = await rpc('drink.sendable');
+  if (!items.length) return toast('Este bar ainda não tem bebidas disponíveis para envio.', true);
+  sheet(`<h2>Pagar uma bebida</h2><p class="lead">Para ${esc(p.name)}. O envio também conta como curtida. O pagamento é feito direto no bar.</p>
+    <form class="form" data-form="send-drink"><input type="hidden" name="toId" value="${esc(p.id)}">
+      <div class="list">${items.map((x, i) => `<label class="item" style="cursor:pointer"><input type="radio" name="productId" value="${esc(x.id)}" ${i ? '' : 'checked'} style="accent-color:var(--red);width:18px;height:18px"><span class="grow"><b>${esc(x.name)}</b><small>${esc(x.category)}${x.description ? ' · ' + esc(x.description) : ''}</small></span><b>${money(x.price)}</b></label>`).join('')}</div>
+      <button class="btn">${icon('glass', 'sm')} Enviar bebida</button></form>`);
+}
+function nightPhotoSheet() {
+  sheet(`<h2>Foto da noite</h2><p class="lead">Só aparece para quem está com check-in ativo neste mesmo bar. Some quando seu check-in termina.</p>
+    <form class="form" data-form="night-photo"><label class="file-drop">${icon('camera', 'lg')}<span>Toque para tirar ou escolher uma foto</span><input name="photo" type="file" accept="image/*" capture="user" required data-preview></label>
+    <button class="btn">Publicar foto</button></form>`);
+}
+
+/* =========================================================================
+ * Bares
+ * ========================================================================= */
+async function renderVenues() {
+  const list = await rpc('venue.list');
+  shell(pageHead('Estabelecimentos', 'Bares com <em>LOCALMATCH</em>', 'A descoberta libera quando você escaneia o QR Code no próprio bar.') +
+    `<div class="list venue-list" style="display:grid;gap:12px">${list.map(v => `<button class="venue-card" data-venue="${esc(v.id)}">
+      <div class="cover" style="${coverStyle(v.id)}">${icon('glass')}<span class="chip green">${icon('users')} ${esc(v.presentCount)} agora</span></div>
+      <div class="venue-body"><b>${esc(v.name)}</b><small>${icon('pin', 'xs')} ${esc(v.address)}, ${esc(v.city)} - ${esc(v.state)}</small><small><span class="stars">${stars(v.rating.average)}</span> ${v.rating.average || '—'} (${esc(v.rating.count)})</small></div>
+    </button>`).join('') || empty('store', 'Nenhum bar por aqui ainda', 'Os estabelecimentos aprovados aparecem nesta lista.')}</div>`);
+}
+async function renderVenue() {
+  const v = await rpc('venue.public', { venueId: currentVenue });
+  const reviews = v.reviews || [];
+  shell(`<div class="venue-hero"><div class="cover" style="${coverStyle(v.id)}">${v.photos && v.photos[0] ? `<img src="${esc(v.photos[0])}" alt="">` : icon('glass')}</div>
+      <button class="icon-btn" data-view="venues" style="position:absolute;top:12px;left:10px;z-index:3;background:#000a" aria-label="Voltar">${icon('back')}</button>
+      <div class="info"><div class="eyebrow">${esc(v.city)} · ${esc(v.state)}</div><h1 class="title" style="margin-top:4px">${esc(v.name)}</h1></div></div>
+    <div class="chips" style="margin:16px 0"><span class="chip green">${icon('users')} ${esc(v.presentCount)} pessoas agora</span><span class="chip"><span class="stars">★</span> ${v.rating.average || 'Sem nota'} · ${esc(v.rating.count)}</span>${v.openingHours ? `<span class="chip">${icon('clock')} ${esc(v.openingHours)}</span>` : ''}</div>
+    ${v.description ? `<p class="lead">${esc(v.description)}</p>` : ''}
+    ${v.photos && v.photos.length > 1 ? `<div class="gallery">${v.photos.slice(1).map(ph => `<img src="${esc(ph)}" alt="Foto do bar">`).join('')}</div>` : ''}
+    <div class="card" style="margin-top:16px"><h3>${icon('pin', 'sm')} Endereço</h3><p>${esc(v.address)}, ${esc(v.city)} - ${esc(v.state)}</p></div>
+    <div class="card"><h3>${icon('qr', 'sm')} Como entrar</h3><p>Vá até o bar e escaneie o QR Code LOCALMATCH exibido no local. A localização é confirmada no seu celular.</p></div>
+    <div class="card"><h3>Cardápio</h3>${v.menu.filter(c => c.products.length).map(c => `<div class="menu-cat"><h4>${esc(c.name)}</h4>${c.products.map(x => `<div class="menu-line"><div><b>${esc(x.name)}</b>${x.description ? `<small>${esc(x.description)}</small>` : ''}${x.soldOut ? '<small style="color:var(--red)">Esgotado</small>' : ''}</div><span class="price">${money(x.price)}</span></div>`).join('')}</div>`).join('') || '<p>Cardápio ainda não cadastrado.</p>'}</div>
+    <div class="card"><h3>Avaliações</h3><div class="list" style="margin-top:8px">${reviews.map(r => `<div class="item"><div class="grow"><b>${esc(r.firstName)} <span class="stars" style="font-size:12px">${'★'.repeat(r.rating)}</span></b>${r.comment ? `<small style="white-space:normal">${esc(r.comment)}</small>` : ''}</div></div>`).join('') || '<p>Este bar ainda não recebeu avaliações.</p>'}</div>
+      <form class="form" data-form="review" style="margin-top:16px"><input type="hidden" name="venueId" value="${esc(v.id)}">
+        <div class="field"><label>Sua nota (só para quem já fez check-in aqui)</label><select name="rating"><option value="5">★★★★★ Excelente</option><option value="4">★★★★ Muito bom</option><option value="3">★★★ Ok</option><option value="2">★★ Fraco</option><option value="1">★ Ruim</option></select></div>
+        <div class="field"><textarea name="comment" maxlength="400" placeholder="Conte como foi (opcional)"></textarea></div>
+        <button class="btn ghost">Enviar avaliação</button></form></div>`);
+}
+
+/* =========================================================================
+ * Matches e chat
+ * ========================================================================= */
+async function renderMatches() {
+  const list = await rpc('social.matches');
+  shell(pageHead('Conexões mútuas', 'Seus <em>matches</em>', 'Cada conversa fica aberta por 30 minutos e depois expira.') +
+    `<div class="list">${list.map(m => { const left = minutesLeft(m.expiresAt); return `<button class="item" data-chat="${esc(m.id)}">
+      <span class="avatar">${m.person.photo ? `<img src="${esc(m.person.photo)}" alt="">` : icon('user')}</span>
+      <span class="grow"><b>${esc(m.person.name)}</b><small>Toque para conversar</small></span>
+      <span class="timer">${icon('clock')} ${left} min</span></button>`; }).join('') || empty('heart', 'Nenhum match por enquanto', 'Quando vocês dois se curtirem, a conversa aparece aqui.', `<button class="btn" data-view="home">${iconFill('flame', 'sm')} Descobrir pessoas</button>`)}</div>`);
+}
+const bubbleHtml = m => `<div class="bubble ${m.senderId === me.id ? 'me' : 'them'}${m.pending ? ' pending' : ''}">${esc(m.text)}<time>${fmtTime(m.createdAt)}${m.senderId === me.id ? icon(m.pending ? 'clock' : 'checks') : ''}</time></div>`;
+async function renderChat() {
+  if (!activeMatch) return renderMatches();
+  const r = await rpc('chat.messages', { matchId: activeMatch });
+  chatPerson = r.person;
+  chatEndsAt = Date.now() + r.match.secondsLeft * 1000;
+  app.innerHTML = `<div class="chat page">
+    <header class="chat-head"><button class="icon-btn" data-view="matches" aria-label="Voltar">${icon('back')}</button>
+      <span class="avatar sm">${r.person.photo ? `<img src="${esc(r.person.photo)}" alt="">` : icon('user')}</span>
+      <div class="grow"><b>${esc(r.person.name)}</b><small><i></i> No mesmo bar</small></div>
+      <span class="timer" id="chat-timer">${icon('clock')} --:--</span>
+      <button class="icon-btn" data-action="chat-menu" aria-label="Opções">${icon('more')}</button></header>
+    <div class="timebar"><i id="chat-bar" style="width:100%"></i></div>
+    <div class="msgs" id="chat-box">${r.messages.map(bubbleHtml).join('') || `<div class="hello">${iconFill('heart')}<br>Vocês deram match! Mande o primeiro oi e combinem de se ver por aí.</div>`}</div>
+    <form class="composer" data-form="message"><input name="text" maxlength="500" placeholder="Digite uma mensagem..." autocomplete="off" required><button class="send-btn" aria-label="Enviar">${icon('send')}</button></form>
+  </div>`;
+  const box = $('#chat-box'); box.scrollTop = box.scrollHeight;
+  tickChat(); chatTick = setInterval(tickChat, 1000);
+  startChatPolling();
+}
+function tickChat() {
+  const s = Math.max(0, Math.floor((chatEndsAt - Date.now()) / 1000));
+  const t = $('#chat-timer'), bar = $('#chat-bar');
+  if (t) t.innerHTML = icon('clock') + ` ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  if (bar) bar.style.width = Math.min(100, s / 18) + '%';
+  if (s <= 0 && view === 'chat') { clearViewTimers(); toast('Esta conversa expirou.'); activeMatch = null; renderView('matches'); }
+}
+async function refreshChat() {
+  const r = await rpc('chat.messages', { matchId: activeMatch, withPhoto: false });
+  const box = $('#chat-box');
+  if (!box) return;
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 90;
+  const html = r.messages.map(bubbleHtml).join('');
+  if (html && box.dataset.sig !== html.length + ':' + r.messages.length) { box.innerHTML = html; box.dataset.sig = html.length + ':' + r.messages.length; if (nearBottom) box.scrollTop = box.scrollHeight; }
+  chatEndsAt = Date.now() + r.match.secondsLeft * 1000;
+}
+function startChatPolling() {
+  stopChat();
+  chatTimer = setInterval(async () => {
+    if (!activeMatch || view !== 'chat' || chatPollLock || document.hidden) return;
+    chatPollLock = true;
+    try { await refreshChat(); }
+    catch (e) { clearViewTimers(); activeMatch = null; toast('Esta conversa foi encerrada.'); renderView('matches'); }
+    finally { chatPollLock = false; }
+  }, 4000);
+}
+function chatMenu() {
+  sheet(`<h2>${esc(chatPerson ? chatPerson.name : 'Conversa')}</h2>
+    <button class="menu-btn" data-action="unmatch">${icon('x')} Desfazer match</button>
+    <button class="menu-btn red" data-action="block-from-chat">${icon('ban')} Bloquear</button>
+    <button class="menu-btn red" data-action="report-from-chat">${icon('flag')} Denunciar</button>`);
+}
+
+/* =========================================================================
+ * Perfil, créditos, bebidas, avisos
+ * ========================================================================= */
+async function renderProfile() {
+  const d = await rpc('auth.me');
+  const u = me = d.user;
+  const roleChip = u.role === 'admin' ? `<span class="chip red">${icon('shield')} Admin</span>` : u.role === 'owner' ? `<span class="chip red">${icon('store')} Dono de bar</span>` : '';
+  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.navigator.standalone;
+  const install = installPrompt ? `<button class="item" data-action="install">${'<span class="item-ic">' + icon('download') + '</span>'}<span class="grow"><b>Instalar o app</b><small>Abra o LOCALMATCH direto da tela inicial.</small></span>${icon('chev', 'chev')}</button>`
+    : isIos && !HAS_GAS ? `<div class="item"><span class="item-ic">${icon('download')}</span><span class="grow"><b>Instale no iPhone</b><small style="white-space:normal">No Safari, toque em Compartilhar → “Adicionar à Tela de Início”.</small></span></div>` : '';
+  shell(`<div class="profile-hero">
+      <div class="avatar-edit"><span class="avatar" id="profile-preview">${u.photo ? `<img src="${esc(u.photo)}" alt="">` : icon('user', 'lg')}</span><label for="pf-photo" aria-label="Trocar foto">${icon('camera')}</label></div>
+      <h1>${esc(firstName(u.name))}${u.age ? ', ' + esc(u.age) : ''}</h1><p class="muted">${esc(u.email)}</p>
+      <div class="chips">${roleChip}${u.gender ? `<span class="chip">${esc(u.gender)}</span>` : ''}${me.role === 'client' || !me.role ? `<span class="chip">${icon('star')} ${esc(d.credits || 0)} Super Match</span>` : ''}</div>
+    </div>
+    <div class="section"><h2>Atalhos</h2><div class="list">
+      ${me.role === 'client' ? `<button class="item" data-view="credits"><span class="item-ic">${icon('star')}</span><span class="grow"><b>Super Match</b><small>${esc(d.credits || 0)} créditos disponíveis</small></span>${icon('chev', 'chev')}</button>` : ''}
+      <button class="item" data-view="notifications"><span class="item-ic">${icon('bell')}</span><span class="grow"><b>Avisos</b><small>${unread ? unread + ' não lido(s)' : 'Tudo em dia'}</small></span>${icon('chev', 'chev')}</button>
+      ${me.role === 'client' ? `<button class="item" data-view="bar"><span class="item-ic">${icon('store')}</span><span class="grow"><b>Tenho um bar</b><small>Cadastre ou acompanhe seu estabelecimento</small></span>${icon('chev', 'chev')}</button>` : ''}
+      ${install}
+    </div></div>
+    <div class="section" id="prefs"><h2>Preferências</h2><div class="card"><form class="form" data-form="profile">
+      <input id="pf-photo" name="photo" type="file" accept="image/*" hidden data-preview="#profile-preview">
+      <div class="grid2">
+        <div class="field"><label>Eu sou</label><select name="gender" required><option value="">Selecione</option>${GENDERS.map(g => `<option ${u.gender === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
+        <div class="field"><label>Quero conhecer</label><select name="interest" required><option value="">Selecione</option>${INTERESTS.map(([v, l]) => `<option value="${v}" ${u.interest === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="field"><label>Idade mínima</label><input type="number" name="ageMin" min="18" max="99" value="${esc(u.ageMin || 18)}"></div>
+        <div class="field"><label>Idade máxima</label><input type="number" name="ageMax" min="18" max="99" value="${esc(u.ageMax || 99)}"></div>
+      </div>
+      <div class="field"><label>Sobre mim</label><textarea name="bio" maxlength="240" placeholder="Procuro alguém pra curtir a noite...">${esc(u.bio)}</textarea></div>
+      <button class="btn">Salvar perfil</button>
+    </form></div></div>
+    <div class="section"><h2>Privacidade</h2><div class="card"><p>Seu CPF só serve para impedir contas duplicadas e nunca é exibido. A localização valida o check-in e não fica salva no seu perfil. Na descoberta aparecem só seu primeiro nome, idade, bio e a foto da noite.</p>
+      <div class="btn-row"><button class="btn ghost sm" data-action="logout">${icon('logout', 'sm')} Sair</button><button class="btn danger sm" data-action="delete-account">${icon('trash', 'sm')} Excluir conta</button></div></div></div>`);
+}
+async function renderCredits() {
+  const c = await rpc('billing.credits');
+  shell(`<div class="back-row"><button class="icon-btn" data-view="profile" aria-label="Voltar">${icon('back')}</button></div>` + pageHead('Destaque seu interesse', 'Super <em>Match</em>', 'A pessoa fica sabendo que você deu Super Match antes mesmo de ver seu perfil.') +
+    `<div class="stats"><div class="stat hot"><b>${esc(c.credits)}</b><span>créditos disponíveis</span></div><div class="stat"><b>${money(c.nextPriceCents / 100)}</b><span>próximo crédito</span></div></div>
+    <div class="card" style="margin-top:14px"><p>Os 3 primeiros custam R$ 0,50 cada; a partir do 4º, R$ 1,00. Você já usou ${esc(c.used)} e comprou ${esc(c.purchased)}.</p>
+      <form class="form" data-form="buy-credits" style="margin-top:14px"><div class="field"><label>Quantidade (1 a 20)</label><input name="quantity" type="number" min="1" max="20" value="3" required></div>
+      <button class="btn">${icon('star', 'sm')} Comprar com Mercado Pago</button><p class="tiny">Os créditos entram depois que o Mercado Pago confirma o pagamento.</p></form></div>`);
+}
+async function renderDrinks() {
+  const [received, mine] = await Promise.all([rpc('drink.received'), rpc('drink.mine')]);
+  const status = s => s === 'delivered' ? '<span class="chip green">Entregue</span>' : s === 'pending' ? '<span class="chip yellow">A caminho</span>' : '<span class="chip red">Não encontrado</span>';
+  shell(pageHead('Gentilezas da noite', 'Bebidas', 'Recebeu uma bebida? Você decide se quer curtir quem mandou. O pagamento e a entrega ficam com o bar.') +
+    `<div class="section"><h2>Você recebeu</h2><div class="list">${received.map(x => `<div class="item" style="flex-wrap:wrap"><span class="item-ic" style="color:var(--violet);background:#a855f71a">${icon('glass')}</span><span class="grow"><b>${esc(x.productName)}</b><small>${esc(x.fromName)} enviou · ${fmtTime(x.createdAt)}</small></span>
+      <div class="btn-row" style="width:100%"><button class="btn sm" data-drink-response="${esc(x.orderId)}" data-response="like">${iconFill('heart', 'sm')} Curtir</button><button class="btn ghost sm" data-drink-response="${esc(x.orderId)}" data-response="dismiss">Dispensar</button></div></div>`).join('') || empty('glass', 'Nada por enquanto', 'Quando alguém te pagar uma bebida, ela aparece aqui.')}</div></div>
+    <div class="section"><h2>Você enviou</h2><div class="list">${mine.map(x => `<div class="item"><span class="item-ic">${icon('glass')}</span><span class="grow"><b>${esc(x.productName)}</b><small>${fmtDate(x.createdAt)}</small></span>${status(x.status)}</div>`).join('') || '<p class="tiny" style="padding:0 4px">Você ainda não enviou bebidas.</p>'}</div></div>`);
+}
+async function renderNotifications() {
+  const ns = await rpc('notification.list');
+  unread = ns.filter(n => !n.read).length;
+  const ic = t => ({ match: 'heart', message: 'chat', drink: 'glass', drink_status: 'glass', super_match: 'star', credits: 'star', venue_status: 'store', admin_alert: 'shield' }[t] || 'bell');
+  shell(pageHead('Avisos', 'Notificações') + `<div class="list">${ns.map(n => `<div class="item" style="opacity:${n.read ? .6 : 1}"><span class="item-ic">${icon(ic(n.type))}</span><span class="grow"><b>${esc(n.title)}</b><small style="white-space:normal">${esc(n.body)} · ${fmtDate(n.createdAt)}</small></span>${n.read ? '' : `<button class="icon-btn" data-notification="${esc(n.id)}" aria-label="Marcar como lida">${icon('check', 'sm')}</button>`}</div>`).join('') || empty('bell', 'Tudo em dia', 'Você ainda não tem notificações.')}</div>`);
+}
+
+/* =========================================================================
+ * Dono de bar, garçom e administração
+ * ========================================================================= */
+const venueFields = (v = {}) => `
+  <div class="field"><label>Nome do estabelecimento</label><input name="name" value="${esc(v.name || '')}" required maxlength="100"></div>
+  <div class="field"><label>Descrição</label><textarea name="description" maxlength="700">${esc(v.description || '')}</textarea></div>
+  <div class="field"><label>Endereço</label><input name="address" value="${esc(v.address || '')}" required maxlength="180"></div>
+  <div class="grid2"><div class="field"><label>Cidade</label><input name="city" value="${esc(v.city || '')}" required></div><div class="field"><label>UF</label><input name="state" value="${esc(v.state || '')}" maxlength="2" required style="text-transform:uppercase"></div></div>
+  <div class="field"><label>Horário de funcionamento</label><input name="openingHours" value="${esc(v.openingHours || '')}" placeholder="Ex.: Ter–Dom, 18h às 02h"></div>`;
+async function renderBar() {
+  const v = await rpc('venue.mine');
+  if (!v) {
+    shell(pageHead('Para estabelecimentos', 'Traga seu bar pro <em>LOCALMATCH</em>', 'Depois da aprovação você recebe QR Code de check-in, cardápio, painel de pedidos e acesso para o garçom.') +
+      `<div class="card"><form class="form" data-form="apply-venue">${venueFields()}<button class="btn">Enviar para aprovação</button></form></div>`);
+    return;
+  }
+  if (v.status !== 'approved') {
+    const rejected = v.status === 'rejected';
+    shell(`<div class="card glow hero-card"><div class="pin-pulse">${icon(rejected ? 'info' : 'clock')}</div><div class="eyebrow">Cadastro do estabelecimento</div><h1 class="title" style="margin-top:6px">${esc(v.name)}</h1>
+      <div class="chips" style="justify-content:center;margin:12px 0"><span class="chip ${rejected ? 'red' : 'yellow'}">${rejected ? 'Precisa de ajustes' : 'Em análise'}</span><span class="chip">Protocolo ${esc(String(v.id || '').slice(0, 8).toUpperCase())}</span></div>
+      <p class="muted">${rejected ? 'O cadastro não foi aprovado. Revise os dados e envie uma nova solicitação.' : 'Recebemos seu cadastro. Esta tela atualiza sozinha quando o bar for aprovado.'}</p>
+      <p class="tiny" style="margin-top:8px">${icon('pin', 'xs')} ${esc(v.address)}, ${esc(v.city)} - ${esc(v.state)}</p>
+      <div class="btn-row" style="margin-top:16px"><button class="btn ghost" data-action="refresh-venue">${icon('refresh', 'sm')} Verificar</button></div></div>
+      ${rejected ? `<div class="card"><h3>Nova solicitação</h3><form class="form" data-form="apply-venue">${venueFields(v)}<button class="btn">Enviar nova solicitação</button></form></div>` : ''}`, { wide: true });
+    if (!rejected) startVenueStatusPolling();
+    return;
+  }
+  if (me.role !== 'owner' && me.role !== 'admin') { const fresh = await rpc('auth.me'); me = fresh.user; }
+  const d = v.dashboard || {}, menu = v.menu || { categories: [], products: [] };
+  const catName = id => (menu.categories.find(c => c.id === id) || {}).name || '';
+  shell(`${pageHead('Painel do estabelecimento', esc(v.name))}
+    <div class="chips" style="margin:-8px 0 16px"><span class="chip green">${icon('check')} Aprovado</span><span class="chip">${icon('star')} ${esc(d.rating ? d.rating.average || 0 : 0)} · ${esc(d.reviews || 0)} avaliações</span>${v.lat === '' || v.lat == null ? `<span class="chip red">${icon('gps')} Localização pendente</span>` : `<span class="chip">${icon('gps')} Localização salva</span>`}</div>
+    <div class="stats"><div class="stat hot"><b>${esc(d.present || 0)}</b><span>Presentes agora</span></div><div class="stat"><b>${esc(d.visits24h || 0)}</b><span>Check-ins em 24h</span></div><div class="stat"><b>${esc(d.matches24h || 0)}</b><span>Matches em 24h</span></div><div class="stat"><b>${esc(d.ordersPending || 0)}</b><span>Pedidos pendentes</span></div></div>
+    <div class="cols" style="margin-top:14px">
+      <div class="card"><h3>${icon('qr', 'sm')} QR Code de check-in</h3><p>Exiba na entrada. O check-in só funciona a até 150 m do bar, então salve a localização estando no local.</p>
+        <div id="qr-area" class="center"><button class="btn" data-action="create-qr">${icon('qr', 'sm')} Gerar / trocar QR</button></div>
+        <button class="btn ghost" data-action="venue-location">${icon('gps', 'sm')} Salvar localização do bar</button><p class="tiny" style="margin-top:8px">Ao gerar um QR novo, o anterior para de funcionar.</p></div>
+      <div class="card"><h3>${icon('users', 'sm')} Acesso do garçom</h3><p>Link privado para ver e atualizar os pedidos de bebida. Gerar outro invalida o anterior.</p>
+        <button class="btn ghost" data-action="waiter-link">${icon('link', 'sm')} Gerar link privado</button><div id="waiter-link-area"></div>
+        <button class="btn" data-view="waiter">${icon('glass', 'sm')} Abrir pedidos</button></div>
+    </div>
+    <div class="card" style="margin-top:14px"><div class="row between"><h3>Cardápio</h3><span class="tiny">${menu.products.length} itens</span></div>
+      <form class="form" data-form="menu-product" id="product-form" style="margin-top:10px"><input type="hidden" name="productId">
+        <div class="grid2"><div class="field"><label>Produto</label><input name="name" required maxlength="80"></div><div class="field"><label>Categoria</label><select name="categoryId">${menu.categories.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></div>
+        <div class="field"><label>Preço (R$)</label><input name="price" type="number" min="0" step="0.01" required></div><div class="field"><label>Descrição</label><input name="description" maxlength="180"></div></div>
+        <div class="chips"><label class="check"><input type="checkbox" name="sendable"> Pode ser enviado</label><label class="check"><input type="checkbox" name="soldOut"> Esgotado</label><label class="check"><input type="checkbox" name="active" checked> Ativo</label></div>
+        <button class="btn">Salvar produto</button></form>
+      <div class="list" style="margin-top:14px">${menu.products.map(x => `<div class="item"><div class="grow"><b>${esc(x.name)}</b><small>${esc(catName(x.categoryId))} · ${money(x.price)}${x.sendable ? ' · Enviável' : ''}${x.soldOut ? ' · Esgotado' : ''}${x.active === false || x.active === 'false' ? ' · Inativo' : ''}</small></div><button class="icon-btn" data-edit-product="${esc(x.id)}" aria-label="Editar">${icon('edit', 'sm')}</button><button class="icon-btn" data-delete-product="${esc(x.id)}" aria-label="Excluir">${icon('trash', 'sm')}</button></div>`).join('') || '<p class="tiny">Nenhum produto cadastrado.</p>'}</div>
+      <form data-form="menu-category" class="row" style="margin-top:12px"><div class="input" style="flex:1">${icon('plus', 'sm')}<input name="name" placeholder="Nova categoria" required></div><button class="btn ghost sm">Adicionar</button></form></div>
+    <div class="cols" style="margin-top:14px">
+      <div class="card"><h3>Dados públicos</h3><form class="form" data-form="save-venue">${venueFields(v)}<button class="btn ghost">Salvar dados</button></form></div>
+      <div class="card"><h3>Assinatura</h3><div class="chips" style="margin:6px 0 10px"><span class="chip">${esc(v.subscriptionStatus || 'não configurada')}</span></div><p>Valor mensal definido pela administração do LOCALMATCH.</p>
+        <button class="btn" data-action="subscribe">Assinar / atualizar</button>${v.subscriptionId ? `<button class="btn danger" data-action="cancel-subscription">Cancelar assinatura</button>` : ''}</div>
+    </div>
+    <div class="card" style="margin-top:14px"><h3>Fotos do bar · ${(v.photos || []).length}/12</h3>
+      <form class="form" data-form="venue-photo"><label class="file-drop" style="min-height:110px">${icon('image', 'lg')}<span>Adicionar foto</span><input type="file" name="photo" accept="image/*" required data-preview></label><button class="btn ghost">Enviar foto</button></form>
+      <div class="photo-grid">${(v.photos || []).map((ph, i) => `<figure><img src="${esc(ph)}" alt=""><button class="icon-btn" data-remove-venue-photo="${i}" aria-label="Remover">${icon('trash', 'sm')}</button></figure>`).join('')}</div></div>`, { wide: true });
+}
+async function renderWaiter() {
+  if (waiterTimer) clearInterval(waiterTimer);
+  waiterTimer = null;
+  const orderCard = (o, attr) => `<div class="card"><div class="row">${o.toPhoto ? `<img src="${esc(o.toPhoto)}" alt="" style="width:84px;height:84px;object-fit:cover;border-radius:16px;flex:none">` : `<span class="item-ic" style="width:84px;height:84px;border-radius:16px">${icon('user', 'lg')}</span>`}
+      <div class="grow" style="flex:1;min-width:0"><span class="chip yellow">Pendente · ${fmtTime(o.createdAt)}</span><h3 style="margin-top:8px">${esc(o.productName)}</h3><p>Para <b style="color:var(--text)">${esc(o.toName)}</b> · de ${esc(o.fromName)}${o.price != null ? ' · ' + money(o.price) : ''}</p></div></div>
+      <div class="btn-row"><button class="btn sm" ${attr}="${esc(o.id)}" data-status="delivered">${icon('check', 'sm')} Entregue</button><button class="btn ghost sm" ${attr}="${esc(o.id)}" data-status="not_found">Não achei</button></div></div>`;
+  if (waiterToken) {
+    const r = await rpc('waiter.publicOrders', { waiterToken });
+    app.innerHTML = `<div class="shell wide bare"><header class="topbar" style="grid-template-columns:1fr auto"><div class="mid" style="justify-content:flex-start;padding-left:8px">${iconFill('flame')}${WORDMARK('sm')}</div><button class="btn ghost sm" data-action="refresh-waiter">${icon('refresh', 'sm')} Atualizar</button></header>
+      <main class="page">${pageHead('Equipe do bar', 'Pedidos · ' + esc(r.venue), 'Entregue a bebida e marque como entregue. Atualiza sozinho a cada 10 segundos.')}<div class="list">${r.orders.map(o => orderCard(o, 'data-waiter-order')).join('') || empty('glass', 'Nenhum pedido pendente', 'Os novos pedidos aparecem aqui.')}</div></main></div>`;
+    startWaiterPolling();
+    return;
+  }
+  const orders = await rpc('waiter.orders');
+  shell(pageHead('Fila de pedidos', 'Pedidos do <em>bar</em>', 'Atualiza sozinho a cada 10 segundos.') + `<div class="list">${orders.map(o => orderCard(o, 'data-owner-order')).join('') || empty('glass', 'Tudo entregue', 'Não há pedidos pendentes agora.')}</div>`, { wide: true });
+  startWaiterPolling();
+}
+async function renderAdmin() {
+  if (me.role !== 'admin') { toast('Acesso administrativo restrito.', true); view = 'home'; return renderHome(); }
+  const [ov, venues, reports, users] = await Promise.all([rpc('admin.overview'), rpc('admin.venues'), rpc('admin.reports'), rpc('admin.users')]);
+  const st = s => s === 'approved' ? '<span class="chip green">aprovado</span>' : s === 'pending' ? '<span class="chip yellow">em análise</span>' : s === 'rejected' ? '<span class="chip red">rejeitado</span>' : `<span class="chip">${esc(s)}</span>`;
+  shell(pageHead('Controle da plataforma', 'Administração') +
+    `<div class="stats"><div class="stat"><b>${ov.users}</b><span>Contas</span></div><div class="stat"><b>${ov.activeUsers}</b><span>Ativas</span></div><div class="stat hot"><b>${ov.pendingVenues}</b><span>Bares em análise</span></div><div class="stat hot"><b>${ov.reports}</b><span>Denúncias abertas</span></div></div>
+    <div class="card" style="margin-top:14px"><h3>Estabelecimentos</h3><div class="table-wrap"><table class="table"><thead><tr><th>Bar</th><th>Local</th><th>Status</th><th></th></tr></thead><tbody>${venues.map(v => `<tr><td>${esc(v.name)}</td><td>${esc(v.city)} - ${esc(v.state)}</td><td>${st(v.status)}</td><td style="white-space:nowrap">${v.status === 'pending' ? `<button class="btn sm" data-admin-venue="${esc(v.id)}" data-status="approved">Aprovar</button><button class="btn danger sm" data-admin-venue="${esc(v.id)}" data-status="rejected">Rejeitar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nenhum cadastro.</td></tr>'}</tbody></table></div></div>
+    <div class="card"><h3>Denúncias</h3><div class="list" style="margin-top:8px">${reports.map(r => `<div class="item" style="flex-wrap:wrap"><span class="item-ic">${icon('flag')}</span><span class="grow"><b>${esc(r.reason)}</b><small style="white-space:normal">${esc(r.details || 'Sem detalhes')} · ${fmtDate(r.createdAt)}</small></span>${r.status === 'open' ? `<div class="btn-row"><button class="btn sm" data-admin-report="${esc(r.id)}" data-status="resolved">Resolver</button><button class="btn ghost sm" data-admin-report="${esc(r.id)}" data-status="dismissed">Descartar</button></div>` : `<span class="chip">${esc(r.status)}</span>`}</div>`).join('') || '<p class="tiny">Nenhuma denúncia.</p>'}</div></div>
+    <div class="card"><h3>Contas</h3><div class="table-wrap"><table class="table"><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Status</th><th></th></tr></thead><tbody>${users.map(u => `<tr><td>${esc(u.name)}</td><td class="break">${esc(u.email)}</td><td>${esc(u.role)}</td><td>${esc(u.status)}</td><td>${u.role !== 'admin' && u.status !== 'deleted' ? `<button class="btn ${u.status === 'active' ? 'danger' : 'ghost'} sm" data-admin-user="${esc(u.id)}" data-status="${u.status === 'active' ? 'suspended' : 'active'}">${u.status === 'active' ? 'Suspender' : 'Reativar'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`, { wide: true });
+}
+
+/* =========================================================================
+ * Timers
+ * ========================================================================= */
+function stopChat() { if (chatTimer) clearInterval(chatTimer); chatTimer = null; if (chatTick) clearInterval(chatTick); chatTick = null; }
+function clearViewTimers() { stopChat(); if (waiterTimer) clearInterval(waiterTimer); waiterTimer = null; if (venueStatusTimer) clearInterval(venueStatusTimer); venueStatusTimer = null; if (slideTimer) clearInterval(slideTimer); slideTimer = null; }
+function clearTimers() { clearViewTimers(); if (notificationTimer) clearInterval(notificationTimer); notificationTimer = null; }
+function startVenueStatusPolling() {
+  if (venueStatusTimer) clearInterval(venueStatusTimer);
+  venueStatusTimer = setInterval(async () => {
+    if (view !== 'bar') { clearInterval(venueStatusTimer); venueStatusTimer = null; return; }
+    try { const v = await rpc('venue.mine'); if (v && v.status === 'approved') { const d = await rpc('auth.me'); me = d.user; clearInterval(venueStatusTimer); venueStatusTimer = null; toast('Seu bar foi aprovado! Painel liberado.'); renderBar(); } } catch (e) {}
+  }, 15000);
+}
+function startWaiterPolling() {
+  if (waiterTimer) clearInterval(waiterTimer);
+  waiterTimer = setInterval(() => { if (view === 'waiter' && !document.hidden && !$('#lm-sheet')) renderWaiter().catch(() => {}); else if (view !== 'waiter') { clearInterval(waiterTimer); waiterTimer = null; } }, 10000);
+}
+function startNotificationPolling() {
+  if (notificationTimer) clearInterval(notificationTimer);
+  const poll = async () => {
+    if (!token || notificationPollLock || document.hidden) return;
+    notificationPollLock = true;
+    try {
+      const ns = await rpc('notification.list');
+      const un = ns.filter(n => !n.read);
+      const had = unread; unread = un.length;
+      if (!!had !== !!unread) document.querySelectorAll('[data-view="notifications"]').forEach(b => { const dot = b.querySelector('.dot-badge'); if (unread && !dot) b.insertAdjacentHTML('beforeend', '<span class="dot-badge"></span>'); if (!unread && dot) dot.remove(); });
+      const latest = un[0];
+      if (latest && lastNoticeId && latest.id !== lastNoticeId) {
+        if (navigator.vibrate) navigator.vibrate([100, 60, 100]);
+        toast(latest.title + (latest.body ? ' — ' + latest.body : ''));
+        try { const ctx = new (window.AudioContext || window.webkitAudioContext)(), o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 740; g.gain.value = .045; o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + .12); } catch (e) {}
+      }
+      if (latest) lastNoticeId = latest.id;
+    } catch (e) { if (isAuthError(e)) forceLogout('Sua sessão expirou. Entre novamente.'); }
+    finally { notificationPollLock = false; }
+  };
+  poll();
+  notificationTimer = setInterval(poll, 18000);
+}
+
+/* =========================================================================
+ * Check-in, imagens, sessão
+ * ========================================================================= */
+function geolocate() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error('Este navegador não oferece geolocalização.'));
+    navigator.geolocation.getCurrentPosition(
+      pos => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+      e => reject(new Error(e.code === 1 ? 'Permita o acesso à localização para fazer check-in.' : 'Não foi possível obter sua localização. Tente em um local aberto.')),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  });
+}
+async function autoCheckin() {
+  if (!boot.venueId || !boot.qrToken) return;
+  const pending = { venueId: boot.venueId, qrToken: boot.qrToken };
+  boot.venueId = boot.qrToken = '';
+  sessionStorage.removeItem('lm_pending_qr');
+  try {
+    toast('Confirmando sua localização...');
+    const geo = await geolocate();
+    const r = await rpc('checkin.enter', Object.assign({}, pending, geo));
+    toast(r.already ? 'Você já está com check-in neste bar.' : 'Check-in confirmado. Bem-vindo à festa!');
+    await renderView('home');
+  } catch (e) { toast(e.message, true); }
+}
+function uploadData(file, max = 1000) {
+  if (!file) return Promise.resolve('');
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Não foi possível ler a imagem.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Imagem inválida.'));
+      img.onload = () => {
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', .82));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+const formObj = form => Object.fromEntries(new FormData(form).entries());
+async function loginComplete(data) {
+  token = data.token; localStorage.setItem('lm_token', token);
+  unread = 0; lastNoticeId = null;
+  me = data.user; authMode = 'login';
+  startNotificationPolling();
+  if (await maybeAskLocation()) return locationAskRender(enterApp);
+  return enterApp();
+}
+async function enterApp() {
+  await renderView(me.role === 'owner' ? 'bar' : me.role === 'admin' ? 'admin' : 'home');
+  if (boot.venueId && boot.qrToken) await autoCheckin();
+}
+function forceLogout(msg) {
+  token = ''; me = null; unread = 0; lastNoticeId = null; checkin = null; discovery = []; activeMatch = null; localStorage.removeItem('lm_token'); clearTimers(); authMode = 'login'; authRender(); if (msg) toast(msg, true);
+}
+function fatal(msg) {
+  app.innerHTML = `<div class="scene"><div class="lights" style="opacity:.5"></div><div class="onb" style="justify-content:center;text-align:center">${LOGO}<h1 class="title" style="margin:18px 0 8px">Ops, algo deu errado</h1><p class="lead">${esc(msg)}</p><div class="stack" style="margin-top:24px"><button class="btn" data-action="reload">Tentar novamente</button></div></div></div>`;
+}
+function comingSoon() {
+  console.warn('LOCALMATCH: API_URL vazia. Edite config.js e coloque a URL /exec da implantação do Apps Script.');
+  app.innerHTML = `<div class="scene"><div class="lights"></div><div class="onb" style="justify-content:center;text-align:center"><div class="brand-stack">${LOGO}${WORDMARK()}</div><h1 class="title" style="margin:26px 0 8px">Chegando <em>em breve</em></h1><p class="lead">O LOCALMATCH está quase pronto para abrir. Logo você vai poder fazer check-in no seu bar favorito e dar match com quem está lá.</p></div></div>`;
+}
+async function init() {
+  if (!HAS_GAS && !CFG.API_URL) return comingSoon();
+  if (waiterToken) { view = 'waiter'; try { return await renderWaiter(); } catch (e) { return fatal(e.message); } }
+  splash();
+  const minSplash = new Promise(r => setTimeout(r, 900));
+  if (token) {
+    try { const d = await rpc('auth.me'); me = d.user; await minSplash; }
+    catch (e) {
+      await minSplash;
+      if (isAuthError(e)) { token = ''; localStorage.removeItem('lm_token'); authMode = 'login'; return localStorage.getItem('lm_onboarded') ? authRender() : onboardingRender(); }
+      return fatal(e.message);
+    }
+    try { startNotificationPolling(); await enterApp(); } catch (e) { fatal(e.message); }
+    return;
+  }
+  await minSplash;
+  if (boot.venueId && boot.qrToken) { authMode = 'login'; return authRender(); }
+  localStorage.getItem('lm_onboarded') ? authRender() : onboardingRender();
+}
+
+/* =========================================================================
+ * Eventos
+ * ========================================================================= */
+async function withBusy(btn, fn) {
+  if (btn) btn.classList.add('loading');
+  try { return await fn(); } finally { if (btn && document.body.contains(btn)) btn.classList.remove('loading'); }
+}
+app.addEventListener('click', async e => {
+  const b = e.target.closest('button');
+  if (!b || b.hasAttribute('data-ok') || b.hasAttribute('data-cancel')) return;
+  try {
+    if (b.dataset.mode) { localStorage.setItem('lm_onboarded', '1'); authMode = b.dataset.mode; return authRender(); }
+    if (b.dataset.view) { $('.match-screen')?.remove(); return await renderView(b.dataset.view); }
+    if (b.dataset.venue) { currentVenue = b.dataset.venue; return await renderView('venue'); }
+    if (b.dataset.chat) { activeMatch = b.dataset.chat; $('.match-screen')?.remove(); return await renderView('chat'); }
+    const a = b.dataset.action;
+    if (a) {
+      switch (a) {
+        case 'peek': { const i = b.parentElement.querySelector('input'); i.type = i.type === 'password' ? 'text' : 'password'; return; }
+        case 'to-onboarding': localStorage.removeItem('lm_onboarded'); return onboardingRender();
+        case 'reload': return location.reload();
+        case 'geo-allow': localStorage.setItem('lm_geo_asked', '1'); try { await geolocate(); toast('Localização liberada.'); } catch (err) { toast(err.message, true); } return (locationAskRender.next || enterApp)();
+        case 'geo-skip': localStorage.setItem('lm_geo_asked', '1'); return (locationAskRender.next || enterApp)();
+        case 'logout': try { await rpc('auth.logout'); } catch (err) {} return forceLogout(), toast('Você saiu da conta.');
+        case 'leave-checkin': if (!(await ask('Sair do bar?', 'Sua foto da noite será removida e você deixa de aparecer para as pessoas daqui.', 'Sair do bar', true))) return; await rpc('checkin.leave'); toast('Você saiu do bar.'); return renderView('home');
+        case 'refresh-venue': return withBusy(b, async () => { const v = await rpc('venue.mine'); if (v && v.status === 'approved') { const d = await rpc('auth.me'); me = d.user; toast('Cadastro aprovado. Painel liberado.'); return renderBar(); } toast(v && v.status === 'rejected' ? 'O cadastro precisa de ajustes.' : 'Seu cadastro ainda está em análise.'); });
+        case 'scan-help': return sheet(`<h2>Como fazer check-in</h2><div class="list" style="margin:14px 0 18px">${[['store', 'Vá até um bar participante'], ['qr', 'Abra a câmera e escaneie o QR Code LOCALMATCH da entrada'], ['gps', 'Permita o acesso à localização (raio de 150 m)'], ['clock', 'Pronto: seu check-in vale por 6 horas']].map(([i, t], k) => `<div class="item"><span class="item-ic">${icon(i)}</span><span class="grow"><small>Passo ${k + 1}</small><b style="white-space:normal">${t}</b></span></div>`).join('')}</div><button class="btn" data-view="venues">Ver bares participantes</button>`);
+        case 'refresh-discover': return renderView('home');
+        case 'swipe-left': closeSheet(); return swipe('left');
+        case 'swipe-right': closeSheet(); return swipe('right');
+        case 'swipe-super': closeSheet(); return swipe('super');
+        case 'person-info': return personInfo();
+        case 'send-drink': closeSheet(); return withBusy(b, sendDrinkUi);
+        case 'close-match': $('.match-screen')?.remove(); return renderDeck();
+        case 'night-photo': return nightPhotoSheet();
+        case 'delete-account': return sheet(`<h2>Excluir conta</h2><p class="lead">Seus dados de identificação serão anonimizados. Mensagens e registros mínimos podem ser mantidos por segurança. Isso não pode ser desfeito.</p><form class="form" data-form="delete-account"><div class="field"><label>Digite EXCLUIR para confirmar</label><input name="confirm" required autocomplete="off"></div><button class="btn danger">Excluir minha conta</button></form>`);
+        case 'create-qr': return withBusy(b, async () => { const q = await rpc('venue.rotateQr'); const area = $('#qr-area'); if (area) area.innerHTML = `<img class="qr-img" alt="QR Code de check-in" src="https://api.qrserver.com/v1/create-qr-code/?size=400x400&margin=0&data=${encodeURIComponent(q.url)}"><p class="tiny break">${esc(q.url)}</p><div class="btn-row"><button class="btn ghost sm" data-copy="${esc(q.url)}">${icon('copy', 'sm')} Copiar link</button><button class="btn ghost sm" data-action="create-qr">${icon('refresh', 'sm')} Trocar QR</button></div>`; });
+        case 'venue-location': return withBusy(b, async () => { const g = await geolocate(); if (g.accuracy > 50) throw new Error('Precisão do GPS: ' + Math.round(g.accuracy) + ' m. Precisa ser até 50 m — tente perto da entrada, em local aberto.'); await rpc('venue.location', g); toast('Localização do bar salva.'); return renderBar(); });
+        case 'waiter-link': return withBusy(b, async () => { const r = await rpc('waiter.link'); const area = $('#waiter-link-area'); if (area) area.innerHTML = `<p class="tiny break" style="margin-top:10px">${esc(r.url)}</p><button class="btn ghost sm" data-copy="${esc(r.url)}">${icon('copy', 'sm')} Copiar link</button>`; });
+        case 'refresh-waiter': return renderWaiter();
+        case 'subscribe': return withBusy(b, async () => { const r = await rpc('billing.subscription'); if (r.url) window.location.href = r.url; });
+        case 'cancel-subscription': if (!(await ask('Cancelar assinatura?', 'A cobrança recorrente deste bar será cancelada no Mercado Pago.', 'Cancelar assinatura', true))) return; await rpc('billing.cancelSubscription'); toast('Cancelamento solicitado.'); return renderBar();
+        case 'chat-menu': return chatMenu();
+        case 'unmatch': closeSheet(); if (!(await ask('Desfazer match?', 'A conversa será encerrada para vocês dois.', 'Desfazer', true))) return; await rpc('social.unmatch', { matchId: activeMatch }); activeMatch = null; toast('Match desfeito.'); return renderView('matches');
+        case 'block-from-chat': closeSheet(); if (!chatPerson || !chatPerson.id) throw new Error('Match indisponível.'); if (!(await ask('Bloquear ' + chatPerson.name + '?', 'Vocês não vão mais se ver no app e a conversa será encerrada.', 'Bloquear', true))) return; await rpc('social.block', { targetId: chatPerson.id }); activeMatch = null; toast('Usuário bloqueado.'); return renderView('matches');
+        case 'report-from-chat': if (!chatPerson || !chatPerson.id) throw new Error('Match indisponível.'); return sheet(`<h2>Denunciar ${esc(chatPerson.name)}</h2><p class="lead">A equipe LOCALMATCH vai analisar. Se estiver em perigo, procure a segurança do bar ou ligue 190.</p><form class="form" data-form="report"><input type="hidden" name="targetId" value="${esc(chatPerson.id)}"><div class="field"><label>Motivo</label><select name="reason"><option>Assédio</option><option>Perfil falso</option><option>Conteúdo inadequado</option><option>Comportamento abusivo</option><option>Menor de idade</option><option>Outro</option></select></div><div class="field"><textarea name="details" maxlength="500" placeholder="Detalhes (opcional)"></textarea></div><button class="btn danger">Enviar denúncia</button></form>`);
+        case 'install': if (installPrompt) { installPrompt.prompt(); installPrompt = null; } return;
+      }
+    }
+    if (b.dataset.drinkResponse) return withBusy(b, async () => { await rpc('drink.respond', { orderId: b.dataset.drinkResponse, response: b.dataset.response }); toast(b.dataset.response === 'like' ? 'Curtida enviada.' : 'Bebida dispensada.'); return renderDrinks(); });
+    if (b.dataset.removeVenuePhoto !== undefined) { if (!(await ask('Remover foto?', 'A foto sai da página pública do bar.', 'Remover', true))) return; await rpc('venue.photo.remove', { index: Number(b.dataset.removeVenuePhoto) }); toast('Foto removida.'); return renderBar(); }
+    if (b.dataset.notification) { await rpc('notification.read', { notificationId: b.dataset.notification }); return renderNotifications(); }
+    if (b.dataset.copy) { try { await navigator.clipboard.writeText(b.dataset.copy); toast('Link copiado.'); } catch (err) { toast('Não foi possível copiar. Selecione o link e copie manualmente.', true); } return; }
+    if (b.dataset.waiterOrder) return withBusy(b, async () => { await rpc('waiter.publicUpdate', { waiterToken, orderId: b.dataset.waiterOrder, status: b.dataset.status }); toast('Pedido atualizado.'); return renderWaiter(); });
+    if (b.dataset.ownerOrder) return withBusy(b, async () => { await rpc('waiter.update', { orderId: b.dataset.ownerOrder, status: b.dataset.status }); toast('Pedido atualizado.'); return renderWaiter(); });
+    if (b.dataset.adminVenue) return withBusy(b, async () => { await rpc('admin.venueReview', { venueId: b.dataset.adminVenue, status: b.dataset.status }); toast('Cadastro atualizado.'); return renderAdmin(); });
+    if (b.dataset.adminReport) return withBusy(b, async () => { await rpc('admin.reportReview', { reportId: b.dataset.adminReport, status: b.dataset.status }); toast('Denúncia atualizada.'); return renderAdmin(); });
+    if (b.dataset.adminUser) return withBusy(b, async () => { await rpc('admin.userStatus', { userId: b.dataset.adminUser, status: b.dataset.status }); toast('Conta atualizada.'); return renderAdmin(); });
+    if (b.dataset.editProduct) {
+      const m = await rpc('menu.owner'); const x = m.products.find(p => p.id === b.dataset.editProduct); const f = $('#product-form');
+      if (!x || !f) return;
+      f.productId.value = x.id; f.name.value = x.name; f.categoryId.value = x.categoryId; f.price.value = (Number(x.priceCents) / 100).toFixed(2); f.description.value = x.description || '';
+      const t = v => v === true || String(v).toLowerCase() === 'true';
+      f.sendable.checked = t(x.sendable); f.soldOut.checked = t(x.soldOut); f.active.checked = t(x.active);
+      f.scrollIntoView({ behavior: 'smooth', block: 'center' }); return;
+    }
+    if (b.dataset.deleteProduct) { if (!(await ask('Excluir produto?', 'Ele sai do cardápio imediatamente.', 'Excluir', true))) return; await rpc('menu.delete', { productId: b.dataset.deleteProduct }); toast('Produto excluído.'); return renderBar(); }
+  } catch (err) {
+    if (isAuthError(err)) return forceLogout(err.message);
+    toast(err.message, true);
+  }
+});
+
+app.addEventListener('submit', async e => {
+  const f = e.target.closest('form[data-form]');
+  if (!f) return;
+  e.preventDefault();
+  const type = f.dataset.form, b = formObj(f), btn = f.querySelector('button:not([type=button])');
+  if (btn && btn.classList.contains('loading')) return;
+  if (btn && type !== 'message') btn.classList.add('loading');
+  try {
+    switch (type) {
+      case 'login': return await loginComplete(await rpc('auth.login', { email: b.email, password: b.password, remember: f.remember.checked }));
+      case 'register': if (!f.terms.checked) throw new Error('Aceite os termos para continuar.'); return await loginComplete(await rpc('auth.register', Object.assign({}, b, { remember: true })));
+      case 'forgot': await rpc('auth.requestReset', { email: b.email }); authMode = 'reset'; authRender(); return toast('Se o e-mail estiver cadastrado, o código chega em instantes.');
+      case 'reset': await rpc('auth.resetPassword', b); authMode = 'login'; authRender(); return toast('Senha alterada. Entre com a nova senha.');
+      case 'profile': {
+        const photoData = f.photo.files[0] ? await uploadData(f.photo.files[0], 900) : '';
+        const { photo, ...data } = b;
+        const d = await rpc('profile.save', Object.assign(data, { photoData }));
+        me = Object.assign(me, d); toast('Perfil atualizado.'); return renderProfile();
+      }
+      case 'review': await rpc('review.save', b); toast('Avaliação enviada.'); return renderVenue();
+      case 'report': await rpc('social.report', b); closeSheet(); return toast('Denúncia enviada para análise.');
+      case 'send-drink': await rpc('drink.send', b); closeSheet(); toast('Bebida enviada! O bar vai levar até a pessoa.'); discoverIndex++; return renderDeck();
+      case 'night-photo': {
+        if (!f.photo.files[0]) throw new Error('Selecione uma imagem.');
+        await rpc('checkin.photo', { photoData: await uploadData(f.photo.files[0], 1000) });
+        closeSheet(); toast('Foto da noite publicada.'); return renderView('home');
+      }
+      case 'delete-account': await rpc('profile.delete', { confirm: b.confirm }); closeSheet(); forceLogout(); return toast('Conta excluída.');
+      case 'message': {
+        const text = b.text.trim(); if (!text) return;
+        f.text.value = '';
+        const box = $('#chat-box');
+        if (box) { box.querySelector('.hello')?.remove(); box.insertAdjacentHTML('beforeend', bubbleHtml({ senderId: me.id, text, createdAt: new Date().toISOString(), pending: true })); box.scrollTop = box.scrollHeight; }
+        try { await rpc('chat.send', { matchId: activeMatch, text }); await refreshChat(); }
+        catch (err) { box?.querySelector('.bubble.pending:last-child')?.remove(); f.text.value = text; throw err; }
+        return;
+      }
+      case 'apply-venue': await rpc('venue.apply', b); toast('Cadastro enviado para aprovação.'); return renderBar();
+      case 'save-venue': await rpc('venue.save', b); toast('Dados do bar salvos.'); return renderBar();
+      case 'venue-photo': if (!f.photo.files[0]) throw new Error('Selecione uma foto.'); await rpc('venue.photo.add', { photoData: await uploadData(f.photo.files[0], 1200) }); toast('Foto adicionada.'); return renderBar();
+      case 'menu-category': await rpc('menu.category', b); toast('Categoria adicionada.'); return renderBar();
+      case 'menu-product': await rpc('menu.product', Object.assign({}, b, { productId: b.productId || '', sendable: f.sendable.checked, soldOut: f.soldOut.checked, active: f.active.checked })); toast('Produto salvo.'); return renderBar();
+      case 'buy-credits': { const r = await rpc('billing.buyCredits', { quantity: b.quantity }); if (!r.url) throw new Error('Checkout não retornado.'); window.location.href = r.url; return; }
+    }
+  } catch (err) {
+    if (isAuthError(err) && type !== 'login') return forceLogout(err.message);
+    toast(err.message, true);
+  } finally {
+    if (btn && document.body.contains(btn)) btn.classList.remove('loading');
+  }
+});
+
+/* Pré-visualização de imagem e máscara de CPF */
+app.addEventListener('change', e => {
+  const input = e.target;
+  if (input.type === 'file' && input.files && input.files[0] && input.hasAttribute('data-preview')) {
+    const target = input.dataset.preview ? $(input.dataset.preview) : input.closest('.file-drop');
+    const reader = new FileReader();
+    reader.onload = () => { if (!target) return; if (target.classList.contains('avatar')) target.innerHTML = ''; target.querySelector('img')?.remove(); const img = document.createElement('img'); img.src = reader.result; img.alt = ''; target.prepend(img); };
+    reader.readAsDataURL(input.files[0]);
+  }
+});
+app.addEventListener('input', e => {
+  if (e.target.dataset && e.target.dataset.mask === 'cpf') {
+    const d = e.target.value.replace(/\D/g, '').slice(0, 11);
+    e.target.value = d.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+  }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && view === 'chat' && activeMatch) refreshChat().catch(() => {}); });
+window.addEventListener('beforeunload', clearTimers);
+
+/* =========================================================================
+ * PWA: service worker e instalação
+ * ========================================================================= */
+if (!HAS_GAS && 'serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
+window.addEventListener('appinstalled', () => { installPrompt = null; toast('LOCALMATCH instalado!'); });
+
+init();
+})();
