@@ -17,14 +17,14 @@ if (!boot.venueId && sessionStorage.getItem('lm_pending_qr')) {
   try { Object.assign(boot, JSON.parse(sessionStorage.getItem('lm_pending_qr'))); } catch (e) {}
 }
 if (boot.venueId && boot.qrToken) sessionStorage.setItem('lm_pending_qr', JSON.stringify({ venueId: boot.venueId, qrToken: boot.qrToken }));
-if (qs.get('grupo')) sessionStorage.setItem('lm_pending_group', clean(qs.get('grupo')).toUpperCase().slice(0, 8));
+if (qs.get('grupo')) sessionStorage.setItem('lm_pending_group', String(qs.get('grupo')).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64));
 if (location.search && !window.LM_BOOT) { try { history.replaceState({}, '', location.pathname); } catch (e) {} }
 
 let token = localStorage.getItem('lm_token') || '';
 let me = null, view = 'home', authMode = 'login';
 let currentVenue = null, checkin = null, discovery = [], discoverIndex = 0, swipeBusy = false;
 let activeMatch = null, chatPerson = null, chatEndsAt = 0;
-let activeGroup = null, currentGroup = null, groupChat = null, groupDeck = [], groupDeckIdx = 0;
+let activeGroup = null, currentGroup = null, groupInvite = null, groupChat = null, groupDeck = [], groupDeckIdx = 0;
 let chatTimer = null, chatTick = null, notificationTimer = null, waiterTimer = null, venueStatusTimer = null, slideTimer = null;
 let chatPollLock = false, notificationPollLock = false, unread = 0, lastNoticeId = null;
 let waiterToken = boot.waiterToken || '';
@@ -675,7 +675,7 @@ async function joinPendingGroup() {
   const code = sessionStorage.getItem('lm_pending_group');
   if (!code || !me || me.role === 'owner' || me.role === 'admin') return false;
   sessionStorage.removeItem('lm_pending_group');
-  try { const g = await rpc('group.join', { code }); activeGroup = g.id; toast('Você entrou no grupo ' + g.name + '.'); await renderView('group'); return true; }
+  try { const g = await rpc('group.join', { invite: code }); activeGroup = g.id; toast('Você entrou no grupo ' + g.name + '.'); await renderView('group'); return true; }
   catch (e) { toast(e.message, true); return false; }
 }
 
@@ -753,7 +753,7 @@ async function renderNotifications() {
   const ic = t => ({ match: 'heart', message: 'chat', drink: 'glass', drink_sent: 'glass', drink_status: 'glass', super_match: 'star', credits: 'star', venue_status: 'store', admin_alert: 'shield', group: 'users', group_vote: 'users', group_match: 'users', group_invite: 'users' }[t] || 'bell');
   const extra = n => n.type === 'drink' && n.canRespond ? `<button class="btn sm" style="margin-top:10px" data-drink-profile="${esc(n.data.orderId)}">${icon('user', 'sm')} Ver perfil de ${esc(n.data.fromName || 'quem enviou')}</button>`
     : n.type === 'drink' && n.response ? `<span class="chip ${n.response === 'liked' ? 'red' : ''}" style="margin-top:8px">${n.response === 'liked' ? 'Você curtiu de volta' : 'Dispensada'}</span>`
-    : n.type === 'group_invite' && !n.read ? `<button class="btn sm" style="margin-top:10px" data-join-code="${esc(n.data.code)}" data-notice="${esc(n.id)}">${icon('users', 'sm')} Entrar no grupo</button>`
+    : n.type === 'group_invite' && !n.read && n.data.invite ? `<button class="btn sm" style="margin-top:10px" data-join-invite="${esc(n.data.invite)}" data-notice="${esc(n.id)}">${icon('users', 'sm')} Entrar no grupo</button>`
     : n.type === 'group_invite' ? ''
     : n.type === 'group_match' && n.data.groupMatchId ? `<button class="btn sm" style="margin-top:10px" data-gchat="match:${esc(n.data.groupMatchId)}">${icon('chat', 'sm')} Abrir chat dos grupos</button>`
     : /^group/.test(n.type) && n.data.groupId ? `<button class="btn ghost sm" style="margin-top:10px" data-group="${esc(n.data.groupId)}">${icon('users', 'sm')} Ver grupo</button>` : '';
@@ -994,7 +994,7 @@ app.addEventListener('click', async e => {
     if (b.dataset.chat) { activeMatch = b.dataset.chat; $('.match-screen')?.remove(); return await renderView('chat'); }
     if (b.dataset.drinkProfile) return withBusy(b, () => drinkProfileSheet(b.dataset.drinkProfile));
     if (b.dataset.inviteUser) return withBusy(b, async () => { const r = await rpc('group.invite', { groupId: activeGroup, userId: b.dataset.inviteUser }); b.textContent = 'Convidado'; b.disabled = true; b.classList.add('ghost'); toast('Convite enviado para ' + r.name + '.'); });
-    if (b.dataset.joinCode) return withBusy(b, async () => { const g = await rpc('group.join', { code: b.dataset.joinCode }); if (b.dataset.notice) { try { await rpc('notification.read', { notificationId: b.dataset.notice }); } catch (err) {} } activeGroup = g.id; toast('Você entrou no grupo ' + g.name + '.'); return renderView('group'); });
+    if (b.dataset.joinInvite) return withBusy(b, async () => { const g = await rpc('group.join', { invite: b.dataset.joinInvite }); if (b.dataset.notice) { try { await rpc('notification.read', { notificationId: b.dataset.notice }); } catch (err) {} } activeGroup = g.id; toast('Você entrou no grupo ' + g.name + '.'); return renderView('group'); });
     if (b.dataset.group) { activeGroup = b.dataset.group; $('.match-screen')?.remove(); closeSheet(); return await renderView('group'); }
     if (b.dataset.gchat) { const [kind, id] = b.dataset.gchat.split(':'); groupChat = { kind, id }; $('.match-screen')?.remove(); closeSheet(); return await renderView('gchat'); }
     const a = b.dataset.action;
@@ -1029,19 +1029,18 @@ app.addEventListener('click', async e => {
         case 'block-from-chat': closeSheet(); if (!chatPerson || !chatPerson.id) throw new Error('Match indisponível.'); if (!(await ask('Bloquear ' + chatPerson.name + '?', 'Vocês não vão mais se ver no app e a conversa será encerrada.', 'Bloquear', true))) return; await rpc('social.block', { targetId: chatPerson.id }); activeMatch = null; toast('Usuário bloqueado.'); return renderView('matches');
         case 'report-from-chat': if (!chatPerson || !chatPerson.id) throw new Error('Match indisponível.'); return sheet(`<h2>Denunciar ${esc(chatPerson.name)}</h2><p class="lead">A equipe LOCALMATCH’S vai analisar. Se estiver em perigo, procure a segurança do bar ou ligue 190.</p><form class="form" data-form="report"><input type="hidden" name="targetId" value="${esc(chatPerson.id)}"><div class="field"><label>Motivo</label><select name="reason"><option>Assédio</option><option>Perfil falso</option><option>Conteúdo inadequado</option><option>Comportamento abusivo</option><option>Menor de idade</option><option>Outro</option></select></div><div class="field"><textarea name="details" maxlength="500" placeholder="Detalhes (opcional)"></textarea></div><button class="btn danger">Enviar denúncia</button></form>`);
         case 'install': if (installPrompt) { installPrompt.prompt(); installPrompt = null; } return;
-        case 'group-new': return sheet(`<h2>Criar grupo</h2><p class="lead">Dê um nome que os outros grupos vão ver. Depois é só mandar o código para os amigos.</p><form class="form" data-form="group-create"><div class="field"><label>Nome do grupo</label><input name="name" maxlength="40" placeholder="Ex.: Turma da faculdade" required autocomplete="off"></div><button class="btn">${icon('plus', 'sm')} Criar grupo</button></form>`);
-        case 'group-add': { const g = currentGroup; if (!g) return; return sheet(`<h2>Chamar para o grupo</h2><p class="lead">Só entra no ${esc(g.name)} quem receber o seu convite.</p><div class="list" style="margin-bottom:6px">
-          <button class="item" data-copy="${esc(g.inviteUrl)}"><span class="item-ic">${icon('link')}</span><span class="grow"><b>Copiar link</b><small>Cole no WhatsApp para os amigos</small></span></button>
-          <button class="item" data-action="group-qr"><span class="item-ic">${icon('qr')}</span><span class="grow"><b>QR Code</b><small>O amigo aponta a câmera e entra</small></span></button>
-          <button class="item" data-action="group-matches"><span class="item-ic">${iconFill('heart')}</span><span class="grow"><b>Quem você deu match</b><small>Chame alguém que já curtiu você</small></span></button></div>`); }
+        case 'group-new': return sheet(`<h2>Criar grupo</h2><p class="lead">Dê um nome que os outros grupos vão ver. O grupo é fechado: só entra quem você convidar.</p><form class="form" data-form="group-create"><div class="field"><label>Nome do grupo</label><input name="name" maxlength="40" placeholder="Ex.: Turma da faculdade" required autocomplete="off"></div><button class="btn">${icon('plus', 'sm')} Criar grupo</button></form>`);
+        case 'group-add': { const g = currentGroup; if (!g) return; return withBusy(b, async () => { groupInvite = await rpc('group.inviteLink', { groupId: g.id }); sheet(`<h2>Convidar para o grupo</h2><p class="lead">O ${esc(g.name)} é fechado: só entra quem recebe convite de alguém do grupo.</p><div class="list" style="margin-bottom:6px">
+          <button class="item" data-copy="${esc(groupInvite.url)}"><span class="item-ic">${icon('link')}</span><span class="grow"><b>Copiar link de convite</b><small>Mande no WhatsApp só para quem você quer no grupo</small></span></button>
+          <button class="item" data-action="group-qr"><span class="item-ic">${icon('qr')}</span><span class="grow"><b>QR Code</b><small>Mostre para o amigo que está do seu lado</small></span></button>
+          <button class="item" data-action="group-matches"><span class="item-ic">${iconFill('heart')}</span><span class="grow"><b>Quem você deu match</b><small>A pessoa recebe o convite e escolhe se entra</small></span></button></div><p class="tiny center">O link e o QR valem por ${groupInvite.hours} horas. Depois disso, gere outro aqui.</p>`); }); }
         case 'close-sheet': return closeSheet();
-        case 'group-qr': { const g = currentGroup; if (!g) return; return sheet(`<h2>QR Code do grupo</h2><p class="lead">Peça para o amigo apontar a câmera do celular. Ele entra direto no ${esc(g.name)}.</p><div class="qr-box"><img alt="QR Code do grupo" src="https://api.qrserver.com/v1/create-qr-code/?size=480x480&margin=0&data=${encodeURIComponent(g.inviteUrl)}"></div><button class="btn ghost" data-copy="${esc(g.inviteUrl)}">${icon('copy', 'sm')} Copiar link</button>`); }
+        case 'group-qr': { const g = currentGroup, inv = groupInvite; if (!g || !inv) return; return sheet(`<h2>Convite em QR Code</h2><p class="lead">Mostre só para quem você quer no ${esc(g.name)}. O amigo aponta a câmera e entra. Não poste em lugar público.</p><div class="qr-box"><img alt="QR Code de convite do grupo" src="https://api.qrserver.com/v1/create-qr-code/?size=480x480&margin=0&data=${encodeURIComponent(inv.url)}"></div><button class="btn ghost" data-copy="${esc(inv.url)}">${icon('copy', 'sm')} Copiar link</button>`); }
         case 'group-matches': return withBusy(b, async () => { const list = await rpc('group.matchFriends', { groupId: activeGroup }); sheet(`<h2>Quem você deu match</h2><p class="lead">A pessoa recebe o convite nas notificações e escolhe se quer entrar.</p><div class="list">${list.map(x => `<div class="item"><span class="avatar">${x.photo ? `<img src="${esc(x.photo)}" alt="">` : icon('user')}</span><span class="grow"><b>${esc(x.name)}</b></span><button class="btn sm ${x.invited ? 'ghost' : ''}" data-invite-user="${esc(x.id)}" ${x.invited ? 'disabled' : ''}>${x.invited ? 'Convidado' : 'Convidar'}</button></div>`).join('') || empty('heart', 'Ninguém por aqui ainda', 'Quando você der match com alguém, a pessoa aparece aqui para você chamar.')}</div>`); });
         case 'group-deck': return renderView('gdeck');
         case 'gswipe-left': return groupSwipe('left');
         case 'gswipe-right': return groupSwipe('right');
         case 'close-gmatch': $('.match-screen')?.remove(); return drawGroupDeck();
-        case 'group-share': { const url = b.dataset.url, text = `Entra no meu grupo "${b.dataset.name}" no LOCALMATCH’S`; if (navigator.share) { try { await navigator.share({ title: 'LOCALMATCH’S', text, url }); } catch (err) {} return; } try { await navigator.clipboard.writeText(text + ': ' + url); toast('Convite copiado. Cole no WhatsApp.'); } catch (err) { toast('Não foi possível copiar. Use o código do grupo.', true); } return; }
         case 'group-leave': if (!(await ask('Sair do grupo?', 'Você deixa de ver o chat e os matches deste grupo.', 'Sair do grupo', true))) return; await rpc('group.leave', { groupId: activeGroup }); activeGroup = null; toast('Você saiu do grupo.'); return renderView('groups');
       }
     }
