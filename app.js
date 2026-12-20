@@ -309,16 +309,21 @@ async function renderView(v) {
 /* =========================================================================
  * Descobrir (início do cliente)
  * ========================================================================= */
+/* Dados da tela inicial que já vieram em app.home: usados uma vez, sem nova chamada. */
+let pre = null;
+function takePre(k) { if (!pre || !Object.prototype.hasOwnProperty.call(pre, k)) return undefined; const v = pre[k]; delete pre[k]; return v; }
 async function renderHome() {
   if (me.role === 'owner') { view = 'bar'; return renderBar(); }
   if (me.role === 'admin') { view = 'admin'; return renderAdmin(); }
-  checkin = await rpc('checkin.mine');
+  const preCheckin = takePre('checkin');
+  checkin = preCheckin !== undefined ? preCheckin : await rpc('checkin.mine');
   if (!checkin) return renderNoCheckin();
   if (!checkin.nightPhoto) {
     shell(checkinBar() + `<div class="card glow hero-card"><div class="pin-pulse">${icon('camera')}</div><div class="eyebrow">Antes de começar</div><h1 class="title" style="margin-top:6px">Mostre sua <em>noite.</em></h1><p class="muted">Adicione uma foto atual, aí no rolê. Ela só aparece para quem está com check-in ativo neste mesmo bar e some quando a noite acaba.</p><button class="btn" data-action="night-photo">${icon('camera', 'sm')} Adicionar foto da noite</button></div>`);
     return;
   }
-  try { discovery = await rpc('discover.list'); discoverIndex = 0; }
+  const preDeck = takePre('discover');
+  try { discovery = preDeck || await rpc('discover.list'); discoverIndex = 0; }
   catch (err) {
     if (/foto da noite/i.test(err.message)) { checkin.nightPhoto = ''; return renderHome(); }
     throw err;
@@ -887,7 +892,7 @@ function startNotificationPolling() {
     if (!token || notificationPollLock || document.hidden) return;
     notificationPollLock = true;
     try {
-      const ns = await rpc('notification.list');
+      const ns = takePre('notifications') || await rpc('notification.list');
       const un = ns.filter(n => !n.read);
       const had = unread; unread = un.length;
       if (!!had !== !!unread) document.querySelectorAll('[data-view="notifications"]').forEach(b => { const dot = b.querySelector('.dot-badge'); if (unread && !dot) b.insertAdjacentHTML('beforeend', '<span class="dot-badge"></span>'); if (!unread && dot) dot.remove(); });
@@ -956,6 +961,7 @@ async function loginComplete(data) {
   token = data.token; localStorage.setItem('lm_token', token);
   unread = 0; lastNoticeId = null;
   me = data.user; authMode = 'login';
+  try { pre = await rpc('app.home'); me = pre.user; } catch (e) { pre = null; }
   startNotificationPolling();
   if (await maybeAskLocation()) return locationAskRender(enterApp);
   return enterApp();
@@ -967,7 +973,7 @@ async function enterApp() {
   if (boot.venueId && boot.qrToken) await autoCheckin();
 }
 function forceLogout(msg) {
-  token = ''; me = null; unread = 0; lastNoticeId = null; checkin = null; discovery = []; activeMatch = null; localStorage.removeItem('lm_token'); clearTimers(); authMode = 'login'; authRender(); if (msg) toast(msg, true);
+  token = ''; me = null; pre = null; unread = 0; lastNoticeId = null; checkin = null; discovery = []; activeMatch = null; localStorage.removeItem('lm_token'); clearTimers(); authMode = 'login'; authRender(); if (msg) toast(msg, true);
 }
 function fatal(msg) {
   app.innerHTML = `<div class="scene"><div class="lights" style="opacity:.5"></div><div class="onb" style="justify-content:center;text-align:center">${LOGO}<h1 class="title" style="margin:18px 0 8px">Ops, algo deu errado</h1><p class="lead">${esc(msg)}</p><div class="stack" style="margin-top:24px"><button class="btn" data-action="reload">Tentar novamente</button></div></div></div>`;
@@ -982,7 +988,7 @@ async function init() {
   splash();
   const minSplash = new Promise(r => setTimeout(r, 900));
   if (token) {
-    try { const d = await rpc('auth.me'); me = d.user; await minSplash; }
+    try { const d = await rpc('app.home'); me = d.user; pre = d; await minSplash; }
     catch (e) {
       await minSplash;
       if (isAuthError(e)) { token = ''; localStorage.removeItem('lm_token'); authMode = 'login'; return localStorage.getItem('lm_onboarded') ? authRender() : onboardingRender(); }
