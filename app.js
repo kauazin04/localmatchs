@@ -17,12 +17,14 @@ if (!boot.venueId && sessionStorage.getItem('lm_pending_qr')) {
   try { Object.assign(boot, JSON.parse(sessionStorage.getItem('lm_pending_qr'))); } catch (e) {}
 }
 if (boot.venueId && boot.qrToken) sessionStorage.setItem('lm_pending_qr', JSON.stringify({ venueId: boot.venueId, qrToken: boot.qrToken }));
+if (qs.get('grupo')) sessionStorage.setItem('lm_pending_group', clean(qs.get('grupo')).toUpperCase().slice(0, 8));
 if (location.search && !window.LM_BOOT) { try { history.replaceState({}, '', location.pathname); } catch (e) {} }
 
 let token = localStorage.getItem('lm_token') || '';
 let me = null, view = 'home', authMode = 'login';
 let currentVenue = null, checkin = null, discovery = [], discoverIndex = 0, swipeBusy = false;
 let activeMatch = null, chatPerson = null, chatEndsAt = 0;
+let activeGroup = null, currentGroup = null, groupChat = null, groupDeck = [], groupDeckIdx = 0;
 let chatTimer = null, chatTick = null, notificationTimer = null, waiterTimer = null, venueStatusTimer = null, slideTimer = null;
 let chatPollLock = false, notificationPollLock = false, unread = 0, lastNoticeId = null;
 let waiterToken = boot.waiterToken || '';
@@ -246,9 +248,9 @@ const INTERESTS = [['Todos', 'Todos'], ['Homem', 'Homens'], ['Mulher', 'Mulheres
 function tabs() {
   if (me.role === 'owner') return [['bar', 'Painel', 'store'], ['waiter', 'Pedidos', 'glass'], ['notifications', 'Avisos', 'bell'], ['profile', 'Perfil', 'user']];
   if (me.role === 'admin') return [['admin', 'Admin', 'shield'], ['bar', 'Meu bar', 'store'], ['notifications', 'Avisos', 'bell'], ['profile', 'Perfil', 'user']];
-  return [['home', 'Descobrir', 'flame'], ['venues', 'Bares', 'pin'], ['matches', 'Matches', 'chat'], ['drinks', 'Bebidas', 'glass'], ['profile', 'Perfil', 'user']];
+  return [['home', 'Descobrir', 'flame'], ['venues', 'Bares', 'pin'], ['matches', 'Matches', 'chat'], ['groups', 'Grupos', 'users'], ['profile', 'Perfil', 'user']];
 }
-const TAB_OF = { venue: 'venues', chat: 'matches', credits: 'profile', discover: 'home' };
+const TAB_OF = { venue: 'venues', chat: 'matches', credits: 'profile', discover: 'home', group: 'groups', gdeck: 'groups', gchat: 'groups' };
 function shell(body, opts = {}) {
   const active = TAB_OF[view] || view;
   const client = me.role !== 'owner' && me.role !== 'admin';
@@ -293,7 +295,7 @@ async function renderView(v) {
   closeSheet();
   view = v;
   if (!me) return authRender();
-  const routes = { home: renderHome, discover: renderHome, venues: renderVenues, venue: renderVenue, matches: renderMatches, chat: renderChat, profile: renderProfile, drinks: renderDrinks, bar: renderBar, waiter: renderWaiter, admin: renderAdmin, credits: renderCredits, notifications: renderNotifications };
+  const routes = { home: renderHome, discover: renderHome, venues: renderVenues, venue: renderVenue, matches: renderMatches, chat: renderChat, profile: renderProfile, drinks: renderNotifications, groups: renderGroups, group: renderGroup, gdeck: renderGroupDeck, gchat: renderGroupChat, bar: renderBar, waiter: renderWaiter, admin: renderAdmin, credits: renderCredits, notifications: renderNotifications };
   return (routes[v] || renderHome)();
 }
 
@@ -319,7 +321,7 @@ async function renderHome() {
 function renderNoCheckin() {
   const incomplete = !me.gender || !me.interest;
   shell(`${incomplete ? `<button class="item" data-view="profile" style="margin-bottom:14px;border-color:#ffc44d55"><span class="item-ic" style="background:#ffc44d1a;color:var(--yellow)">${icon('sliders')}</span><span class="grow"><b>Complete seu perfil</b><small>Informe gênero e quem quer conhecer para liberar o check-in.</small></span>${icon('chev', 'chev')}</button>` : ''}
-    <div class="card glow hero-card photo-hero"><div class="pin-pulse">${iconFill('pin')}</div>
+    <div class="card glow hero-card"><div class="pin-pulse">${iconFill('pin')}</div>
       <div class="eyebrow">Check-in necessário</div>
       <h1 class="display" style="margin-top:8px">Em qual festa<br>você <em>está?</em></h1>
       <p class="muted">Escaneie o QR Code do LOCALMATCH’S na entrada do bar. O app confirma sua localização num raio de até 150 m.</p>
@@ -367,7 +369,7 @@ function renderDeck() {
     <p class="deck-hint">${left} ${left === 1 ? 'pessoa disponível' : 'pessoas disponíveis'} · arraste para os lados ou use os botões</p>`);
   bindDeck();
 }
-function bindDeck() {
+function bindDeck(onSwipe = swipe, allowSuper = true) {
   const card = $('.swipe-card:not(.back)');
   if (!card) return;
   let sx = 0, sy = 0, dx = 0, dy = 0, dragging = false;
@@ -387,9 +389,9 @@ function bindDeck() {
   const end = () => {
     if (!dragging) return;
     dragging = false; card.style.transition = '';
-    if (dx > 110) return swipe('right');
-    if (dx < -110) return swipe('left');
-    if (dy < -140 && Math.abs(dx) < 80) return swipe('super');
+    if (dx > 110) return onSwipe('right');
+    if (dx < -110) return onSwipe('left');
+    if (allowSuper && dy < -140 && Math.abs(dx) < 80) return onSwipe('super');
     card.style.transform = ''; ['--like', '--nope', '--super'].forEach(k => card.style.setProperty(k, 0));
   };
   card.addEventListener('pointerup', end);
@@ -557,6 +559,127 @@ function chatMenu() {
 }
 
 /* =========================================================================
+ * Grupos: amigos juntos, match só quando todos dos dois grupos curtem
+ * ========================================================================= */
+const avatarStack = (members, max = 4, cls = '') => `<span class="avatar-stack ${cls}">${members.slice(0, max).map(m => `<span class="avatar">${m.photo ? `<img src="${esc(m.photo)}" alt="">` : `<b>${esc((m.name || '?').charAt(0))}</b>`}</span>`).join('')}${members.length > max ? `<span class="avatar more">+${members.length - max}</span>` : ''}</span>`;
+async function renderGroups() {
+  const list = await rpc('group.mine');
+  shell(`<div class="photo-banner"><img src="img/groups.webp" alt="">${pageHead('Saia em turma', 'Seus <em>grupos</em>', 'Junte os amigos, escolham o bar e deem match com outro grupo. Só vale quando todo mundo dos dois grupos curte.')}</div>
+    <button class="btn" data-action="group-new" style="margin-bottom:16px">${icon('plus', 'sm')} Criar meu grupo</button>
+    <div class="list">${list.map(g => `<button class="item" data-group="${esc(g.id)}">${avatarStack(g.members, 3, 'sm')}<span class="grow"><b>${esc(g.name)}</b><small>${g.size} ${g.size === 1 ? 'pessoa' : 'pessoas'} · ${g.venue ? esc(g.venue.name) : 'sem bar hoje'}${g.matchCount ? ` · ${g.matchCount} match` : ''}</small></span>${icon('chev', 'chev')}</button>`).join('')
+      || empty('users', 'Nenhum grupo ainda', 'Crie o seu grupo e chame os amigos pelo link, pelo QR Code ou entre quem você já deu match.')}</div>`);
+}
+async function renderGroup() {
+  if (!activeGroup) return renderGroups();
+  const [g, venues] = await Promise.all([rpc('group.get', { groupId: activeGroup }), rpc('venue.list')]);
+  currentGroup = g;
+  const ready = g.size >= 2 && g.venue;
+  shell(`<div class="back-row"><button class="icon-btn" data-view="groups" aria-label="Voltar">${icon('back')}</button></div>
+    <div class="card glow group-head"><div class="group-people">${avatarStack(g.members, 5, 'lg')}<button class="add-member" data-action="group-add" aria-label="Adicionar pessoas ao grupo">${icon('plus')}</button></div>
+      <h1 class="title">${esc(g.name)}</h1>
+      <p class="muted">${g.members.map(m => esc(m.name)).join(', ')}</p>
+      ${g.venue ? `<span class="chip red">${icon('pin', 'sm')} ${esc(g.venue.name)} · até ${fmtTime(g.activeUntil)}</span>` : ''}
+      <div class="stack" style="margin-top:18px"><button class="btn" data-action="group-deck" ${ready ? '' : 'disabled'}>${iconFill('flame', 'sm')} Descobrir grupos</button><button class="btn outline" data-gchat="group:${esc(g.id)}">${icon('chat', 'sm')} Chat do grupo</button></div>
+      ${ready ? '' : `<p class="tiny" style="margin-top:10px">${g.size < 2 ? 'Toque no + para chamar os amigos.' : 'Escolha o bar da noite para ver os outros grupos de lá.'}</p>`}
+    </div>
+    ${g.matches.length ? `<div class="section"><h2>Matches do grupo</h2><div class="list">${g.matches.map(m => `<button class="item" data-gchat="match:${esc(m.id)}"><span class="item-ic">${icon('users')}</span><span class="grow"><b>${esc(m.group.name)}</b><small>${m.group.size} pessoas · abrir o chat dos grupos</small></span>${icon('chev', 'chev')}</button>`).join('')}</div></div>` : ''}
+    <div class="section"><h2>Bar da noite</h2><div class="card"><form class="form" data-form="group-venue"><div class="field"><label>Onde o grupo vai estar hoje</label><select name="venueId"><option value="">Nenhum por enquanto</option>${venues.map(v => `<option value="${esc(v.id)}" ${g.venue && g.venue.id === v.id ? 'selected' : ''}>${esc(v.name)}${v.city ? ' · ' + esc(v.city) : ''}</option>`).join('')}</select></div><button class="btn sm">${icon('pin', 'sm')} Salvar bar</button><p class="tiny">Decidam no chat do grupo. O grupo aparece para os outros grupos desse bar por 12 horas.</p></form></div></div>
+    <button class="btn ghost sm" data-action="group-leave" style="margin-top:18px">${icon('logout', 'sm')} Sair do grupo</button>`);
+}
+function groupTopBar() {
+  const g = currentGroup;
+  return `<div class="checkin-bar"><span class="live"></span><div class="grow"><b>${esc(g.name)}</b><small>${g.venue ? esc(g.venue.name) + ' · ' : ''}${g.size} pessoas</small></div><button class="btn ghost sm" data-group="${esc(g.id)}">Grupo</button></div>`;
+}
+function groupCard(t, back = false) {
+  if (!t) return '';
+  const pics = t.members.slice(0, 4);
+  return `<article class="swipe-card group-card ${back ? 'back' : ''}" ${back ? 'aria-hidden="true"' : ''}>
+    <div class="collage n${pics.length}">${pics.map(m => m.photo ? `<img src="${esc(m.photo)}" alt="" draggable="false">` : `<span class="ph-empty">${esc((m.name || '?').charAt(0))}</span>`).join('')}</div>
+    <div class="card-shade"></div>
+    ${back ? '' : `<div class="stamp like">Curtir</div><div class="stamp nope">Passar</div>`}
+    ${t.myGroupLikes ? `<div class="card-top"><span class="chip red">${iconFill('heart', 'sm')} ${t.myGroupLikes} de ${t.myGroupSize} do seu grupo já curtiram</span></div>` : ''}
+    <div class="card-info"><div class="card-name">${esc(t.name)}</div>
+      <div class="card-meta">${icon('users')} ${t.size} pessoas${t.ageMin ? ` · ${t.ageMin}${t.ageMax > t.ageMin ? '–' + t.ageMax : ''} anos` : ''}</div>
+      <div class="card-bio">${t.members.map(m => esc(m.name)).join(', ')}</div></div>
+  </article>`;
+}
+async function renderGroupDeck() {
+  if (!activeGroup) return renderGroups();
+  currentGroup = await rpc('group.get', { groupId: activeGroup });
+  groupDeck = await rpc('group.discover', { groupId: activeGroup }); groupDeckIdx = 0;
+  drawGroupDeck();
+}
+function drawGroupDeck() {
+  const t = groupDeck[groupDeckIdx];
+  if (!t) {
+    shell(groupTopBar() + empty('users', 'Nenhum grupo novo por aqui', `Novos grupos aparecem quando escolhem o ${currentGroup.venue ? currentGroup.venue.name : 'mesmo bar'}.`, `<button class="btn" data-action="group-deck">${icon('refresh', 'sm')} Atualizar</button>`));
+    return;
+  }
+  shell(`${groupTopBar()}<div class="deck">${groupCard(groupDeck[groupDeckIdx + 1], true)}${groupCard(t)}</div>
+    <div class="deck-actions"><button class="ra nope" data-action="gswipe-left" aria-label="Passar">${icon('x', 'lg')}</button><button class="ra like" data-action="gswipe-right" aria-label="Curtir">${iconFill('heart')}</button></div>
+    <p class="deck-hint">Só dá match quando todos dos dois grupos curtem</p>`);
+  bindDeck(groupSwipe, false);
+}
+async function groupSwipe(direction) {
+  const t = groupDeck[groupDeckIdx], card = $('.swipe-card:not(.back)');
+  if (!t || swipeBusy) return;
+  swipeBusy = true;
+  try {
+    if (card) { card.style.setProperty(direction === 'right' ? '--like' : '--nope', 1); card.style.transform = direction === 'right' ? 'translate(140%,-6%) rotate(24deg)' : 'translate(-140%,-6%) rotate(-24deg)'; card.style.opacity = '0'; }
+    const r = await rpc('group.vote', { groupId: activeGroup, targetGroupId: t.id, direction });
+    groupDeckIdx++; swipeBusy = false;
+    if (r.match) return showGroupMatch(t, r.match);
+    if (r.liked) toast(r.likes >= r.total ? `Seu grupo todo curtiu ${t.name}. Agora falta o outro grupo.` : `Você curtiu. ${r.likes} de ${r.total} do seu grupo.`);
+    drawGroupDeck();
+  } catch (e) { swipeBusy = false; toast(e.message, true); drawGroupDeck(); }
+}
+function showGroupMatch(t, m) {
+  const el = document.createElement('div');
+  el.className = 'match-screen';
+  el.innerHTML = `<div class="match-bg" aria-hidden="true"><img src="img/groups.webp" alt=""></div>${iconFill('flame', 'flame')}
+    <h1 class="match-title sm">Match de <em>grupo!</em></h1><p class="lead">${esc(currentGroup.name)} e ${esc(t.name)} se curtiram.<br>Todo mundo topou. Combinem onde vão se encontrar.</p>
+    <div class="match-groups">${avatarStack(currentGroup.members, 3, 'lg')}${iconFill('heart', 'heart')}${avatarStack(t.members, 3, 'lg')}</div>
+    <div class="stack"><button class="btn" data-gchat="match:${esc(m.id)}">${icon('chat', 'sm')} Abrir chat dos grupos</button><button class="btn outline" data-action="close-gmatch">Continuar explorando</button></div>`;
+  app.appendChild(el);
+  if (navigator.vibrate) navigator.vibrate([60, 40, 120]);
+}
+const gBubble = m => m.senderId === 'system' ? `<div class="sys">${esc(m.text)}</div>`
+  : `<div class="bubble ${m.senderId === me.id ? 'me' : 'them'}${m.pending ? ' pending' : ''}">${m.senderId !== me.id ? `<b class="who">${esc(m.senderName)}${m.senderGroup ? ' · ' + esc(m.senderGroup) : ''}</b>` : ''}${esc(m.text)}<time>${fmtTime(m.createdAt)}${m.senderId === me.id ? icon(m.pending ? 'clock' : 'checks') : ''}</time></div>`;
+async function renderGroupChat() {
+  if (!groupChat) return renderGroups();
+  const r = await rpc('group.messages', groupChat);
+  activeGroup = r.groupId;
+  app.innerHTML = `<div class="chat page">
+    <header class="chat-head"><button class="icon-btn" data-group="${esc(r.groupId)}" aria-label="Voltar">${icon('back')}</button>
+      <span class="avatar sm">${icon('users')}</span>
+      <div class="grow"><b>${esc(r.title)}</b><small>${esc(r.subtitle)}</small></div></header>
+    <div class="msgs" id="chat-box">${r.messages.map(gBubble).join('')}</div>
+    <form class="composer" data-form="gmessage"><input name="text" maxlength="500" placeholder="${groupChat.kind === 'match' ? 'Combinem o lugar...' : 'Fale com o seu grupo...'}" autocomplete="off" required><button class="send-btn" aria-label="Enviar">${icon('send')}</button></form>
+  </div>`;
+  const box = $('#chat-box'); box.scrollTop = box.scrollHeight; box.dataset.sig = String(r.messages.length);
+  stopChat();
+  chatTimer = setInterval(async () => {
+    if (!groupChat || view !== 'gchat' || chatPollLock || document.hidden) return;
+    chatPollLock = true;
+    try { await refreshGroupChat(); } catch (e) { clearViewTimers(); toast(e.message, true); renderView('groups'); } finally { chatPollLock = false; }
+  }, 4000);
+}
+async function refreshGroupChat() {
+  const r = await rpc('group.messages', groupChat), box = $('#chat-box');
+  if (!box || box.dataset.sig === String(r.messages.length)) return;
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 90;
+  box.innerHTML = r.messages.map(gBubble).join(''); box.dataset.sig = String(r.messages.length);
+  if (nearBottom) box.scrollTop = box.scrollHeight;
+}
+async function joinPendingGroup() {
+  const code = sessionStorage.getItem('lm_pending_group');
+  if (!code || !me || me.role === 'owner' || me.role === 'admin') return false;
+  sessionStorage.removeItem('lm_pending_group');
+  try { const g = await rpc('group.join', { code }); activeGroup = g.id; toast('Você entrou no grupo ' + g.name + '.'); await renderView('group'); return true; }
+  catch (e) { toast(e.message, true); return false; }
+}
+
+/* =========================================================================
  * Perfil, créditos, bebidas, avisos
  * ========================================================================= */
 async function renderProfile() {
@@ -599,19 +722,42 @@ async function renderCredits() {
       <form class="form" data-form="buy-credits" style="margin-top:14px"><div class="field"><label>Quantidade (1 a 20)</label><input name="quantity" type="number" min="1" max="20" value="3" required></div>
       <button class="btn">${icon('star', 'sm')} Comprar com Mercado Pago</button><p class="tiny">Os créditos entram depois que o Mercado Pago confirma o pagamento.</p></form></div>`);
 }
-async function renderDrinks() {
-  const [received, mine] = await Promise.all([rpc('drink.received'), rpc('drink.mine')]);
-  const status = s => s === 'delivered' ? '<span class="chip green">Entregue</span>' : s === 'pending' ? '<span class="chip yellow">A caminho</span>' : '<span class="chip red">Não encontrado</span>';
-  shell(`<div class="photo-banner"><img src="img/drinks.webp" alt="">${pageHead('Gentilezas da noite', 'Bebidas', 'Recebeu uma bebida? Você decide se quer curtir quem mandou. O pagamento e a entrega ficam com o bar.')}</div>` +
-    `<div class="section"><h2>Você recebeu</h2><div class="list">${received.map(x => `<div class="item" style="flex-wrap:wrap"><span class="item-ic" style="color:var(--violet);background:#a855f71a">${icon('glass')}</span><span class="grow"><b>${esc(x.productName)}</b><small>${esc(x.fromName)} enviou · ${fmtTime(x.createdAt)}</small></span>
-      <div class="btn-row" style="width:100%"><button class="btn sm" data-drink-response="${esc(x.orderId)}" data-response="like">${iconFill('heart', 'sm')} Curtir</button><button class="btn ghost sm" data-drink-response="${esc(x.orderId)}" data-response="dismiss">Dispensar</button></div></div>`).join('') || empty('glass', 'Nada por enquanto', 'Quando alguém te pagar uma bebida, ela aparece aqui.')}</div></div>
-    <div class="section"><h2>Você enviou</h2><div class="list">${mine.map(x => `<div class="item"><span class="item-ic">${icon('glass')}</span><span class="grow"><b>${esc(x.productName)}</b><small>${fmtDate(x.createdAt)}</small></span>${status(x.status)}</div>`).join('') || '<p class="tiny" style="padding:0 4px">Você ainda não enviou bebidas.</p>'}</div></div>`);
+/* Bebida recebida: aviso na hora, com Curtir de volta */
+function drinkArrivedSheet(n) {
+  const d = n.data || {};
+  sheet(`<div class="drink-hero"><img src="img/drinks.webp" alt=""><span>${icon('glass')}</span></div>
+    <h2>${esc(d.fromName || 'Alguém')} te enviou uma bebida!</h2>
+    <p class="lead">${esc(d.productName || 'Uma bebida')} está a caminho: o bar leva até você. Veja o perfil e decida se curte de volta. Se for recíproco, vira match.</p>
+    <div class="stack"><button class="btn" data-drink-profile="${esc(d.orderId)}">${icon('user', 'sm')} Ver perfil de ${esc(d.fromName || 'quem enviou')}</button><button class="btn ghost" data-action="close-sheet">Depois</button></div>`);
+}
+async function drinkProfileSheet(orderId) {
+  const x = await rpc('drink.sender', { orderId });
+  sheet(`<div class="drink-profile">${x.photo ? `<img src="${esc(x.photo)}" alt="Foto de ${esc(x.name)}">` : `<div class="no-photo">${icon('user', 'lg')}</div>`}<div class="card-shade"></div>
+      <div class="dp-info"><div class="card-name">${esc(x.name)}${x.age ? ', ' + esc(x.age) : ''}</div><span class="chip red">${icon('glass', 'sm')} Te enviou ${esc(x.productName)}</span></div></div>
+    ${x.bio ? `<p class="lead" style="margin-top:14px">${esc(x.bio)}</p>` : ''}
+    <div class="stack" style="margin-top:16px">${x.canRespond ? `<button class="btn" data-drink-response="${esc(x.orderId)}" data-response="like">${iconFill('heart', 'sm')} Curtir de volta</button><button class="btn ghost" data-drink-response="${esc(x.orderId)}" data-response="dismiss">Agora não</button>`
+      : `<p class="tiny" style="text-align:center">${x.response === 'liked' ? 'Você já curtiu de volta.' : x.response === 'dismissed' ? 'Você dispensou esta bebida.' : 'Não dá mais para responder: o check-in de um de vocês terminou.'}</p>`}</div>`);
+}
+const seenDrinks = new Set(JSON.parse(sessionStorage.getItem('lm_seen_drinks') || '[]'));
+function maybeDrinkPopup(list) {
+  const n = list.find(x => x.type === 'drink' && x.canRespond && !seenDrinks.has(x.id) && Date.now() - new Date(x.createdAt).getTime() < 30 * 60000);
+  if (!n || $('#lm-sheet') || $('.match-screen') || view === 'chat' || view === 'gchat') return false;
+  seenDrinks.add(n.id); sessionStorage.setItem('lm_seen_drinks', JSON.stringify([...seenDrinks].slice(-50)));
+  if (navigator.vibrate) navigator.vibrate([100, 60, 100]);
+  drinkArrivedSheet(n);
+  return true;
 }
 async function renderNotifications() {
   const ns = await rpc('notification.list');
   unread = ns.filter(n => !n.read).length;
-  const ic = t => ({ match: 'heart', message: 'chat', drink: 'glass', drink_status: 'glass', super_match: 'star', credits: 'star', venue_status: 'store', admin_alert: 'shield' }[t] || 'bell');
-  shell(pageHead('Avisos', 'Notificações') + `<div class="list">${ns.map(n => `<div class="item" style="opacity:${n.read ? .6 : 1}"><span class="item-ic">${icon(ic(n.type))}</span><span class="grow"><b>${esc(n.title)}</b><small style="white-space:normal">${esc(n.body)} · ${fmtDate(n.createdAt)}</small></span>${n.read ? '' : `<button class="icon-btn" data-notification="${esc(n.id)}" aria-label="Marcar como lida">${icon('check', 'sm')}</button>`}</div>`).join('') || empty('bell', 'Tudo em dia', 'Você ainda não tem notificações.')}</div>`);
+  const ic = t => ({ match: 'heart', message: 'chat', drink: 'glass', drink_sent: 'glass', drink_status: 'glass', super_match: 'star', credits: 'star', venue_status: 'store', admin_alert: 'shield', group: 'users', group_vote: 'users', group_match: 'users', group_invite: 'users' }[t] || 'bell');
+  const extra = n => n.type === 'drink' && n.canRespond ? `<button class="btn sm" style="margin-top:10px" data-drink-profile="${esc(n.data.orderId)}">${icon('user', 'sm')} Ver perfil de ${esc(n.data.fromName || 'quem enviou')}</button>`
+    : n.type === 'drink' && n.response ? `<span class="chip ${n.response === 'liked' ? 'red' : ''}" style="margin-top:8px">${n.response === 'liked' ? 'Você curtiu de volta' : 'Dispensada'}</span>`
+    : n.type === 'group_invite' && !n.read ? `<button class="btn sm" style="margin-top:10px" data-join-code="${esc(n.data.code)}" data-notice="${esc(n.id)}">${icon('users', 'sm')} Entrar no grupo</button>`
+    : n.type === 'group_invite' ? ''
+    : n.type === 'group_match' && n.data.groupMatchId ? `<button class="btn sm" style="margin-top:10px" data-gchat="match:${esc(n.data.groupMatchId)}">${icon('chat', 'sm')} Abrir chat dos grupos</button>`
+    : /^group/.test(n.type) && n.data.groupId ? `<button class="btn ghost sm" style="margin-top:10px" data-group="${esc(n.data.groupId)}">${icon('users', 'sm')} Ver grupo</button>` : '';
+  shell(pageHead('Avisos', 'Notificações') + `<div class="list">${ns.map(n => `<div class="item" style="opacity:${n.read ? .6 : 1}"><span class="item-ic">${icon(ic(n.type))}</span><span class="grow"><b>${esc(n.title)}</b><small style="white-space:normal">${esc(n.body)} · ${fmtDate(n.createdAt)}</small>${extra(n)}</span>${n.read ? '' : `<button class="icon-btn" data-notification="${esc(n.id)}" aria-label="Marcar como lida">${icon('check', 'sm')}</button>`}</div>`).join('') || empty('bell', 'Tudo em dia', 'Você ainda não tem notificações.')}</div>`);
 }
 
 /* =========================================================================
@@ -728,7 +874,8 @@ function startNotificationPolling() {
       const had = unread; unread = un.length;
       if (!!had !== !!unread) document.querySelectorAll('[data-view="notifications"]').forEach(b => { const dot = b.querySelector('.dot-badge'); if (unread && !dot) b.insertAdjacentHTML('beforeend', '<span class="dot-badge"></span>'); if (!unread && dot) dot.remove(); });
       const latest = un[0];
-      if (latest && lastNoticeId && latest.id !== lastNoticeId) {
+      const popped = me && me.role !== 'owner' && me.role !== 'admin' && maybeDrinkPopup(un);
+      if (latest && lastNoticeId && latest.id !== lastNoticeId && !popped) {
         if (navigator.vibrate) navigator.vibrate([100, 60, 100]);
         toast(latest.title + (latest.body ? ' — ' + latest.body : ''));
         try { const ctx = new (window.AudioContext || window.webkitAudioContext)(), o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 740; g.gain.value = .045; o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + .12); } catch (e) {}
@@ -796,6 +943,7 @@ async function loginComplete(data) {
   return enterApp();
 }
 async function enterApp() {
+  if (await joinPendingGroup()) return;
   await renderView(me.role === 'owner' ? 'bar' : me.role === 'admin' ? 'admin' : 'home');
   if (boot.venueId && boot.qrToken) await autoCheckin();
 }
@@ -844,6 +992,11 @@ app.addEventListener('click', async e => {
     if (b.dataset.view) { $('.match-screen')?.remove(); return await renderView(b.dataset.view); }
     if (b.dataset.venue) { currentVenue = b.dataset.venue; return await renderView('venue'); }
     if (b.dataset.chat) { activeMatch = b.dataset.chat; $('.match-screen')?.remove(); return await renderView('chat'); }
+    if (b.dataset.drinkProfile) return withBusy(b, () => drinkProfileSheet(b.dataset.drinkProfile));
+    if (b.dataset.inviteUser) return withBusy(b, async () => { const r = await rpc('group.invite', { groupId: activeGroup, userId: b.dataset.inviteUser }); b.textContent = 'Convidado'; b.disabled = true; b.classList.add('ghost'); toast('Convite enviado para ' + r.name + '.'); });
+    if (b.dataset.joinCode) return withBusy(b, async () => { const g = await rpc('group.join', { code: b.dataset.joinCode }); if (b.dataset.notice) { try { await rpc('notification.read', { notificationId: b.dataset.notice }); } catch (err) {} } activeGroup = g.id; toast('Você entrou no grupo ' + g.name + '.'); return renderView('group'); });
+    if (b.dataset.group) { activeGroup = b.dataset.group; $('.match-screen')?.remove(); closeSheet(); return await renderView('group'); }
+    if (b.dataset.gchat) { const [kind, id] = b.dataset.gchat.split(':'); groupChat = { kind, id }; $('.match-screen')?.remove(); closeSheet(); return await renderView('gchat'); }
     const a = b.dataset.action;
     if (a) {
       switch (a) {
@@ -876,9 +1029,23 @@ app.addEventListener('click', async e => {
         case 'block-from-chat': closeSheet(); if (!chatPerson || !chatPerson.id) throw new Error('Match indisponível.'); if (!(await ask('Bloquear ' + chatPerson.name + '?', 'Vocês não vão mais se ver no app e a conversa será encerrada.', 'Bloquear', true))) return; await rpc('social.block', { targetId: chatPerson.id }); activeMatch = null; toast('Usuário bloqueado.'); return renderView('matches');
         case 'report-from-chat': if (!chatPerson || !chatPerson.id) throw new Error('Match indisponível.'); return sheet(`<h2>Denunciar ${esc(chatPerson.name)}</h2><p class="lead">A equipe LOCALMATCH’S vai analisar. Se estiver em perigo, procure a segurança do bar ou ligue 190.</p><form class="form" data-form="report"><input type="hidden" name="targetId" value="${esc(chatPerson.id)}"><div class="field"><label>Motivo</label><select name="reason"><option>Assédio</option><option>Perfil falso</option><option>Conteúdo inadequado</option><option>Comportamento abusivo</option><option>Menor de idade</option><option>Outro</option></select></div><div class="field"><textarea name="details" maxlength="500" placeholder="Detalhes (opcional)"></textarea></div><button class="btn danger">Enviar denúncia</button></form>`);
         case 'install': if (installPrompt) { installPrompt.prompt(); installPrompt = null; } return;
+        case 'group-new': return sheet(`<h2>Criar grupo</h2><p class="lead">Dê um nome que os outros grupos vão ver. Depois é só mandar o código para os amigos.</p><form class="form" data-form="group-create"><div class="field"><label>Nome do grupo</label><input name="name" maxlength="40" placeholder="Ex.: Turma da faculdade" required autocomplete="off"></div><button class="btn">${icon('plus', 'sm')} Criar grupo</button></form>`);
+        case 'group-add': { const g = currentGroup; if (!g) return; return sheet(`<h2>Chamar para o grupo</h2><p class="lead">Só entra no ${esc(g.name)} quem receber o seu convite.</p><div class="list" style="margin-bottom:6px">
+          <button class="item" data-copy="${esc(g.inviteUrl)}"><span class="item-ic">${icon('link')}</span><span class="grow"><b>Copiar link</b><small>Cole no WhatsApp para os amigos</small></span></button>
+          <button class="item" data-action="group-qr"><span class="item-ic">${icon('qr')}</span><span class="grow"><b>QR Code</b><small>O amigo aponta a câmera e entra</small></span></button>
+          <button class="item" data-action="group-matches"><span class="item-ic">${iconFill('heart')}</span><span class="grow"><b>Quem você deu match</b><small>Chame alguém que já curtiu você</small></span></button></div>`); }
+        case 'close-sheet': return closeSheet();
+        case 'group-qr': { const g = currentGroup; if (!g) return; return sheet(`<h2>QR Code do grupo</h2><p class="lead">Peça para o amigo apontar a câmera do celular. Ele entra direto no ${esc(g.name)}.</p><div class="qr-box"><img alt="QR Code do grupo" src="https://api.qrserver.com/v1/create-qr-code/?size=480x480&margin=0&data=${encodeURIComponent(g.inviteUrl)}"></div><button class="btn ghost" data-copy="${esc(g.inviteUrl)}">${icon('copy', 'sm')} Copiar link</button>`); }
+        case 'group-matches': return withBusy(b, async () => { const list = await rpc('group.matchFriends', { groupId: activeGroup }); sheet(`<h2>Quem você deu match</h2><p class="lead">A pessoa recebe o convite nas notificações e escolhe se quer entrar.</p><div class="list">${list.map(x => `<div class="item"><span class="avatar">${x.photo ? `<img src="${esc(x.photo)}" alt="">` : icon('user')}</span><span class="grow"><b>${esc(x.name)}</b></span><button class="btn sm ${x.invited ? 'ghost' : ''}" data-invite-user="${esc(x.id)}" ${x.invited ? 'disabled' : ''}>${x.invited ? 'Convidado' : 'Convidar'}</button></div>`).join('') || empty('heart', 'Ninguém por aqui ainda', 'Quando você der match com alguém, a pessoa aparece aqui para você chamar.')}</div>`); });
+        case 'group-deck': return renderView('gdeck');
+        case 'gswipe-left': return groupSwipe('left');
+        case 'gswipe-right': return groupSwipe('right');
+        case 'close-gmatch': $('.match-screen')?.remove(); return drawGroupDeck();
+        case 'group-share': { const url = b.dataset.url, text = `Entra no meu grupo "${b.dataset.name}" no LOCALMATCH’S`; if (navigator.share) { try { await navigator.share({ title: 'LOCALMATCH’S', text, url }); } catch (err) {} return; } try { await navigator.clipboard.writeText(text + ': ' + url); toast('Convite copiado. Cole no WhatsApp.'); } catch (err) { toast('Não foi possível copiar. Use o código do grupo.', true); } return; }
+        case 'group-leave': if (!(await ask('Sair do grupo?', 'Você deixa de ver o chat e os matches deste grupo.', 'Sair do grupo', true))) return; await rpc('group.leave', { groupId: activeGroup }); activeGroup = null; toast('Você saiu do grupo.'); return renderView('groups');
       }
     }
-    if (b.dataset.drinkResponse) return withBusy(b, async () => { await rpc('drink.respond', { orderId: b.dataset.drinkResponse, response: b.dataset.response }); toast(b.dataset.response === 'like' ? 'Curtida enviada.' : 'Bebida dispensada.'); return renderDrinks(); });
+    if (b.dataset.drinkResponse) return withBusy(b, async () => { const r = await rpc('drink.respond', { orderId: b.dataset.drinkResponse, response: b.dataset.response }); closeSheet(); if (r.match && r.person) return showMatch(r.person, r.match); toast(b.dataset.response === 'like' ? 'Curtida enviada.' : 'Bebida dispensada.'); if (view === 'notifications') return renderNotifications(); });
     if (b.dataset.removeVenuePhoto !== undefined) { if (!(await ask('Remover foto?', 'A foto sai da página pública do bar.', 'Remover', true))) return; await rpc('venue.photo.remove', { index: Number(b.dataset.removeVenuePhoto) }); toast('Foto removida.'); return renderBar(); }
     if (b.dataset.notification) { await rpc('notification.read', { notificationId: b.dataset.notification }); return renderNotifications(); }
     if (b.dataset.copy) { try { await navigator.clipboard.writeText(b.dataset.copy); toast('Link copiado.'); } catch (err) { toast('Não foi possível copiar. Selecione o link e copie manualmente.', true); } return; }
@@ -908,7 +1075,7 @@ app.addEventListener('submit', async e => {
   e.preventDefault();
   const type = f.dataset.form, b = formObj(f), btn = f.querySelector('button:not([type=button])');
   if (btn && btn.classList.contains('loading')) return;
-  if (btn && type !== 'message') btn.classList.add('loading');
+  if (btn && type !== 'message' && type !== 'gmessage') btn.classList.add('loading');
   try {
     switch (type) {
       case 'login': return await loginComplete(await rpc('auth.login', { email: b.email, password: b.password, remember: f.remember.checked }));
@@ -936,6 +1103,17 @@ app.addEventListener('submit', async e => {
         const box = $('#chat-box');
         if (box) { box.querySelector('.hello')?.remove(); box.insertAdjacentHTML('beforeend', bubbleHtml({ senderId: me.id, text, createdAt: new Date().toISOString(), pending: true })); box.scrollTop = box.scrollHeight; }
         try { await rpc('chat.send', { matchId: activeMatch, text }); await refreshChat(); }
+        catch (err) { box?.querySelector('.bubble.pending:last-child')?.remove(); f.text.value = text; throw err; }
+        return;
+      }
+      case 'group-create': { const g = await rpc('group.create', { name: b.name }); closeSheet(); activeGroup = g.id; toast('Grupo criado. Agora chame os amigos.'); return renderView('group'); }
+      case 'group-venue': await rpc('group.venue', { groupId: activeGroup, venueId: b.venueId }); toast(b.venueId ? 'Bar da noite salvo. Agora vocês aparecem para os grupos de lá.' : 'Grupo sem bar por enquanto.'); return renderGroup();
+      case 'gmessage': {
+        const text = b.text.trim(); if (!text) return;
+        f.text.value = '';
+        const box = $('#chat-box');
+        if (box) { box.insertAdjacentHTML('beforeend', gBubble({ senderId: me.id, text, createdAt: new Date().toISOString(), pending: true })); box.scrollTop = box.scrollHeight; }
+        try { await rpc('group.send', Object.assign({ text }, groupChat)); await refreshGroupChat(); }
         catch (err) { box?.querySelector('.bubble.pending:last-child')?.remove(); f.text.value = text; throw err; }
         return;
       }
