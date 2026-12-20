@@ -454,3 +454,9 @@ button.item:hover{border-color:var(--line2)}
 .pay-opt small{font-size:11.5px;color:var(--muted);line-height:1.25}
 .pay-opt:has(input:checked){border-color:var(--red);background:#ff1a3c14;box-shadow:0 0 0 3px #ff1a3c22}
 .pay-opt.off{opacity:.45;cursor:not-allowed}
+/* Tela provisória enquanto os dados chegam */
+.skel{display:grid;gap:12px;padding-top:8px}
+.skel i{display:block;height:72px;border-radius:18px;background:linear-gradient(90deg,#ffffff07 0%,#ffffff12 50%,#ffffff07 100%);background-size:200% 100%;animation:skel 1.1s linear infinite}
+.skel i:first-child{height:38px;width:62%;border-radius:12px}
+@keyframes skel{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.skel i{animation:none}}

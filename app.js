@@ -26,6 +26,7 @@ if (location.search && !window.LM_BOOT) { try { history.replaceState({}, '', loc
 let token = localStorage.getItem('lm_token') || '';
 let me = null, view = 'home', authMode = 'login';
 let currentVenue = null, checkin = null, discovery = [], discoverIndex = 0, swipeBusy = false;
+const swiped = new Set(); // perfis já avaliados nesta sessão (o deck em cache não os mostra de novo)
 let activeMatch = null, chatPerson = null, chatEndsAt = 0;
 let activeGroup = null, currentGroup = null, groupInvite = null, groupChat = null, groupDeck = [], groupDeckIdx = 0;
 let chatTimer = null, chatTick = null, notificationTimer = null, waiterTimer = null, venueStatusTimer = null, slideTimer = null;
@@ -119,7 +120,59 @@ function toast(msg, error = false) {
 /* =========================================================================
  * API: google.script.run (dentro do Apps Script) ou fetch (PWA hospedado)
  * ========================================================================= */
+/* Leituras que não mudam nada no servidor. Qualquer outra ação, quando dá certo, invalida o cache. */
+const READS = new Set(['app.home', 'checkin.mine', 'discover.list', 'venue.list', 'venue.public', 'venue.mine', 'venue.qr', 'social.matches', 'chat.messages', 'group.mine', 'group.get', 'group.discover', 'group.messages', 'group.matchFriends', 'auth.me', 'billing.credits', 'notification.list', 'drink.sendable', 'drink.sender', 'waiter.orders', 'waiter.publicOrders', 'menu.owner', 'admin.overview', 'admin.venues', 'admin.reports', 'admin.users', 'admin.finance']);
+/* O que cada tipo de ação pode ter mudado (além do próprio domínio). */
+const TOUCHES = { social: ['chat', 'notification'], drink: ['social', 'notification', 'chat'], checkin: ['venue', 'auth', 'discover'], menu: ['venue', 'drink'], waiter: ['venue', 'admin'], profile: ['auth'], billing: ['auth'], review: ['venue'], group: ['notification', 'venue'], venue: ['menu', 'admin', 'drink'], admin: ['venue'], chat: ['social'], notification: ['drink'] };
+const viewCache = new Map();
+function invalidate(action) {
+  const dom = action.split('.')[0], hit = new Set([dom, ...(TOUCHES[dom] || [])]);
+  for (const k of [...viewCache.keys()]) if (hit.has(k.split('.')[0])) viewCache.delete(k);
+}
 function rpc(action, payload = {}) {
+  const p = rpcRaw(action, payload);
+  if (READS.has(action)) return p;
+  // Curtida sem match não muda a lista de matches: mantém o cache para a aba abrir na hora.
+  return p.then(d => { if (!(action === 'social.swipe' && !(d && d.match))) invalidate(action); return d; });
+}
+/* Navegação: cada troca de tela ganha um número; resposta que chega depois que a pessoa já saiu da tela é ignorada. */
+let navSeq = 0, paintedSeq = -1, refreshPending = false;
+const cacheKey = (action, payload) => action + ':' + JSON.stringify(payload);
+const cacheGet = (action, payload = {}) => { const h = viewCache.get(cacheKey(action, payload)); return h && h.data; };
+/* Leitura para montar tela: mostra na hora o que já está em cache e atualiza por trás. */
+function vrpc(action, payload = {}, opts = {}) {
+  const key = cacheKey(action, payload), hit = viewCache.get(key), seqAt = navSeq;
+  const fetchIt = () => rpcRaw(action, payload).then(d => {
+    const changed = !hit || JSON.stringify(hit.data) !== JSON.stringify(d);
+    viewCache.set(key, { data: d, t: Date.now() });
+    if (hit && changed && opts.refresh !== false) softRefresh(seqAt);
+    return d;
+  });
+  const guard = d => seqAt === navSeq ? d : new Promise(() => {});
+  if (hit) {
+    if (Date.now() - hit.t > 2500) fetchIt().catch(() => {});
+    return Promise.resolve(hit.data).then(guard);
+  }
+  return fetchIt().then(guard);
+}
+/* Busca antecipada das abas mais usadas, para o primeiro clique já abrir pronto. */
+function warm(action, payload = {}) {
+  if (viewCache.has(cacheKey(action, payload))) return;
+  rpcRaw(action, payload).then(d => viewCache.set(cacheKey(action, payload), { data: d, t: Date.now() })).catch(() => {});
+}
+function softRefresh(seqAt) {
+  if (refreshPending) return;
+  refreshPending = true;
+  setTimeout(() => {
+    refreshPending = false;
+    if (seqAt !== navSeq || !me || $('#lm-sheet') || $('.match-screen') || swipeBusy) return;
+    const a = document.activeElement;
+    if (a && app.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+    const y = window.scrollY;
+    renderView(view).then(() => window.scrollTo(0, y)).catch(() => {});
+  }, 60);
+}
+function rpcRaw(action, payload = {}) {
   const body = Object.assign({}, payload, { token });
   if (HAS_GAS) {
     return new Promise((resolve, reject) => {
@@ -269,8 +322,11 @@ function shell(body, opts = {}) {
     : `<header class="topbar" style="grid-template-columns:1fr 44px"><div class="mid" style="justify-content:flex-start;padding-left:8px">${iconFill('flame')}${WORDMARK('sm')}</div><button class="icon-btn" data-action="logout" aria-label="Sair">${icon('logout')}</button></header>`;
   const tabbar = `<nav class="tabbar" aria-label="Navegação principal">${tabs().map(([v, l, i]) => `<button data-view="${v}" class="${active === v ? 'on' : ''}" aria-current="${active === v ? 'page' : 'false'}">${icon(i)}<span>${l}</span>${v === 'notifications' && unread ? '<span class="dot-badge"></span>' : ''}</button>`).join('')}</nav>`;
   app.innerHTML = `<div class="shell ${opts.wide || !client ? 'wide' : ''}">${header}<main class="page">${body}</main></div>${tabbar}`;
+  if (!opts.skeleton) paintedSeq = navSeq;
   window.scrollTo(0, 0);
 }
+/* Tela provisória: a aba troca no mesmo instante do clique enquanto os dados chegam. */
+const SKELETON = `<div class="skel" aria-busy="true" aria-label="Carregando"><i></i><i></i><i></i><i></i></div>`;
 function pageHead(eyebrow, title, lead = '') {
   return `<div class="page-head">${eyebrow ? `<div class="eyebrow">${esc(eyebrow)}</div>` : ''}<h1 class="title">${title}</h1>${lead ? `<p class="lead">${esc(lead)}</p>` : ''}</div>`;
 }
@@ -306,7 +362,14 @@ async function renderView(v) {
   view = v;
   if (!me) return authRender();
   const routes = { home: renderHome, discover: renderHome, venues: renderVenues, venue: renderVenue, matches: renderMatches, chat: renderChat, profile: renderProfile, drinks: renderNotifications, groups: renderGroups, group: renderGroup, gdeck: renderGroupDeck, gchat: renderGroupChat, bar: renderBar, waiter: renderWaiter, admin: renderAdmin, credits: renderCredits, notifications: renderNotifications };
-  return (routes[v] || renderHome)();
+  const seq = ++navSeq;
+  // Se os dados não estiverem em cache, mostra a aba nova na hora com a tela provisória.
+  setTimeout(() => { if (seq === navSeq && paintedSeq !== seq && me) shell(SKELETON, { skeleton: true, wide: uiRole() !== 'client' }); }, 40);
+  return Promise.resolve().then(routes[v] || renderHome).catch(e => {
+    // Falhou depois de já trocar a aba: em vez de ficar na tela provisória, oferece tentar de novo.
+    if (seq === navSeq && paintedSeq !== seq && me && !isAuthError(e)) shell(empty('info', 'Não foi possível carregar', e.message, `<button class="btn" data-view="${esc(v)}">${icon('refresh', 'sm')} Tentar de novo</button>`));
+    throw e;
+  });
 }
 
 /* =========================================================================
@@ -321,14 +384,17 @@ async function renderHome() {
   // app.home não traz check-in/descoberta para a conta admin: no modo cliente, busca aqui.
   if (asClient()) { takePre('checkin'); takePre('discover'); }
   const preCheckin = takePre('checkin');
-  checkin = preCheckin !== undefined ? preCheckin : await rpc('checkin.mine');
+  // Guarda o que veio no app.home: voltar para Descobrir depois abre na hora.
+  if (preCheckin !== undefined) viewCache.set(cacheKey('checkin.mine', {}), { data: preCheckin, t: Date.now() });
+  checkin = preCheckin !== undefined ? preCheckin : await vrpc('checkin.mine', {}, { refresh: false });
   if (!checkin) return renderNoCheckin();
   if (!checkin.nightPhoto) {
     shell(checkinBar() + `<div class="card glow hero-card"><div class="pin-pulse">${icon('camera')}</div><div class="eyebrow">Antes de começar</div><h1 class="title" style="margin-top:6px">Mostre sua <em>noite.</em></h1><p class="muted">Adicione uma foto atual, aí no rolê. Ela só aparece para quem está com check-in ativo neste mesmo bar e some quando a noite acaba.</p><button class="btn" data-action="night-photo">${icon('camera', 'sm')} Adicionar foto da noite</button></div>`);
     return;
   }
   const preDeck = takePre('discover');
-  try { discovery = preDeck || await rpc('discover.list'); discoverIndex = 0; }
+  if (preDeck) viewCache.set(cacheKey('discover.list', {}), { data: preDeck, t: Date.now() });
+  try { discovery = (preDeck || await vrpc('discover.list', {}, { refresh: false })).filter(x => !swiped.has(x.id)); discoverIndex = 0; }
   catch (err) {
     if (/foto da noite/i.test(err.message)) { checkin.nightPhoto = ''; return renderHome(); }
     throw err;
@@ -418,33 +484,32 @@ async function swipe(direction) {
   const p = discovery[discoverIndex];
   const card = $('.swipe-card:not(.back)');
   if (!p || swipeBusy) return;
+  const noCredits = () => { toast('Você não tem Super Matches. Que tal comprar alguns?', true); return renderView('credits'); };
+  // Super Match: só barra aqui se já se sabe que não há crédito; senão o servidor confere.
+  if (direction === 'super') { const c = cacheGet('billing.credits'); if (c && c.credits < 1) { if (card) { card.style.transform = ''; card.style.setProperty('--super', 0); } return noCredits(); } }
+  // O cartão sai na hora e o próximo perfil aparece sem esperar o servidor; a resposta chega por trás.
   swipeBusy = true;
-  try {
-    if (direction === 'super') {
-      const c = await rpc('billing.credits');
-      if (c.credits < 1) {
-        if (card) { card.style.transform = ''; card.style.setProperty('--super', 0); }
-        toast('Você não tem Super Matches. Que tal comprar alguns?', true);
-        swipeBusy = false; return renderView('credits');
-      }
-    }
-    if (card) {
-      const fly = { right: 'translate(140%,-6%) rotate(24deg)', left: 'translate(-140%,-6%) rotate(-24deg)', super: 'translate(0,-140%)' }[direction];
-      card.style.setProperty(direction === 'right' ? '--like' : direction === 'left' ? '--nope' : '--super', 1);
-      card.style.transform = fly; card.style.opacity = '0';
-    }
-    const r = await rpc('social.swipe', { targetId: p.id, direction });
-    discoverIndex++;
+  swiped.add(p.id);
+  discoverIndex++;
+  if (card) {
+    const fly = { right: 'translate(140%,-6%) rotate(24deg)', left: 'translate(-140%,-6%) rotate(-24deg)', super: 'translate(0,-140%)' }[direction];
+    card.style.setProperty(direction === 'right' ? '--like' : direction === 'left' ? '--nope' : '--super', 1);
+    card.style.transform = fly; card.style.opacity = '0';
+  }
+  setTimeout(() => {
     swipeBusy = false;
     // O cartão que saiu voando fica fora da tela e "alarga" a página: no celular isso desenquadrava o "É match!".
     if (card) card.remove();
-    if (r.match) return showMatch(p, r.match);
-    renderDeck();
-  } catch (e) {
-    swipeBusy = false;
-    toast(e.message, true);
-    renderDeck();
-  }
+    if ((view === 'home' || view === 'discover') && $('.deck')) renderDeck();
+  }, 260);
+  rpc('social.swipe', { targetId: p.id, direction }).then(r => {
+    if (typeof r.credits === 'number') { const c = cacheGet('billing.credits'); if (c) c.credits = r.credits; }
+    if (r.match) showMatch(p, r.match);
+  }).catch(e => {
+    if (isAuthError(e)) return forceLogout(e.message);
+    if (/cr[ée]ditos de Super Match/i.test(e.message)) { viewCache.delete(cacheKey('billing.credits', {})); return noCredits(); }
+    if (!/j[áa] avaliou/i.test(e.message)) toast(e.message, true);
+  });
 }
 function showMatch(person, match) {
   const mine = (checkin && checkin.nightPhoto) || me.photo;
@@ -470,7 +535,7 @@ function personInfo() {
 async function sendDrinkUi() {
   const p = discovery[discoverIndex];
   if (!p) return;
-  const r = await rpc('drink.sendable');
+  const r = await vrpc('drink.sendable');
   const items = Array.isArray(r) ? r : r.items, online = !Array.isArray(r) && !!r.online;
   if (!items.length) return toast('Este bar ainda não tem bebidas disponíveis para envio.', true);
   const opt = (v, ic, title, sub, on, checked) => `<label class="pay-opt ${on ? '' : 'off'}"><input type="radio" name="payment" value="${v}" ${checked ? 'checked' : ''} ${on ? '' : 'disabled'}><span class="pay-ic">${icon(ic)}</span><b>${title}</b><small>${on ? sub : 'Em breve'}</small></label>`;
@@ -490,7 +555,7 @@ function nightPhotoSheet() {
  * Bares
  * ========================================================================= */
 async function renderVenues() {
-  const list = await rpc('venue.list');
+  const list = await vrpc('venue.list');
   shell(pageHead('Estabelecimentos', 'Bares com <em>LOCALMATCH’S</em>', 'A descoberta libera quando você escaneia o QR Code no próprio bar.') +
     `<div class="list venue-list" style="display:grid;gap:12px">${list.map(v => `<button class="venue-card" data-venue="${esc(v.id)}">
       <div class="cover" style="${coverStyle(v.id)}">${icon('glass')}<span class="chip green">${icon('users')} ${esc(v.presentCount)} agora</span></div>
@@ -498,7 +563,7 @@ async function renderVenues() {
     </button>`).join('') || empty('store', 'Nenhum bar por aqui ainda', 'Os estabelecimentos aprovados aparecem nesta lista.')}</div>`);
 }
 async function renderVenue() {
-  const v = await rpc('venue.public', { venueId: currentVenue });
+  const v = await vrpc('venue.public', { venueId: currentVenue });
   const reviews = v.reviews || [];
   shell(`<div class="venue-hero"><div class="cover" style="${coverStyle(v.id)}">${v.photos && v.photos[0] ? `<img src="${esc(v.photos[0])}" alt="">` : icon('glass')}</div>
       <button class="icon-btn" data-view="venues" style="position:absolute;top:12px;left:10px;z-index:3;background:#000a" aria-label="Voltar">${icon('back')}</button>
@@ -520,7 +585,7 @@ async function renderVenue() {
  * Matches e chat
  * ========================================================================= */
 async function renderMatches() {
-  const list = await rpc('social.matches');
+  const list = await vrpc('social.matches');
   shell(pageHead('Conexões mútuas', 'Seus <em>matches</em>', 'Cada conversa fica aberta por 30 minutos e depois expira.') +
     `<div class="list">${list.map(m => { const left = minutesLeft(m.expiresAt); return `<button class="item" data-chat="${esc(m.id)}">
       <span class="avatar">${m.person.photo ? `<img src="${esc(m.person.photo)}" alt="">` : icon('user')}</span>
@@ -530,10 +595,10 @@ async function renderMatches() {
 const bubbleHtml = m => `<div class="bubble ${m.senderId === me.id ? 'me' : 'them'}${m.pending ? ' pending' : ''}">${esc(m.text)}<time>${fmtTime(m.createdAt)}${m.senderId === me.id ? icon(m.pending ? 'clock' : 'checks') : ''}</time></div>`;
 async function renderChat() {
   if (!activeMatch) return renderMatches();
-  const r = await rpc('chat.messages', { matchId: activeMatch });
+  const r = await vrpc('chat.messages', { matchId: activeMatch }, { refresh: false });
   chatPerson = r.person;
   chatEndsAt = Date.now() + r.match.secondsLeft * 1000;
-  app.innerHTML = `<div class="chat page">
+  paintedSeq = navSeq; app.innerHTML = `<div class="chat page">
     <header class="chat-head"><button class="icon-btn" data-view="matches" aria-label="Voltar">${icon('back')}</button>
       <span class="avatar sm">${r.person.photo ? `<img src="${esc(r.person.photo)}" alt="">` : icon('user')}</span>
       <div class="grow"><b>${esc(r.person.name)}</b><small><i></i> No mesmo bar</small></div>
@@ -585,7 +650,7 @@ function chatMenu() {
  * ========================================================================= */
 const avatarStack = (members, max = 4, cls = '') => `<span class="avatar-stack ${cls}">${members.slice(0, max).map(m => `<span class="avatar">${m.photo ? `<img src="${esc(m.photo)}" alt="">` : `<b>${esc((m.name || '?').charAt(0))}</b>`}</span>`).join('')}${members.length > max ? `<span class="avatar more">+${members.length - max}</span>` : ''}</span>`;
 async function renderGroups() {
-  const list = await rpc('group.mine');
+  const list = await vrpc('group.mine');
   shell(`<div class="photo-banner"><img src="img/groups.webp" alt="">${pageHead('Saia em turma', 'Seus <em>grupos</em>', 'Junte os amigos, escolham o bar e deem match com outro grupo. Só vale quando todo mundo dos dois grupos curte.')}</div>
     <button class="btn" data-action="group-new" style="margin-bottom:16px">${icon('plus', 'sm')} Criar meu grupo</button>
     <div class="list">${list.map(g => `<button class="item" data-group="${esc(g.id)}">${avatarStack(g.members, 3, 'sm')}<span class="grow"><b>${esc(g.name)}</b><small>${g.size} ${g.size === 1 ? 'pessoa' : 'pessoas'} · ${g.venue ? esc(g.venue.name) : 'sem bar hoje'}${g.matchCount ? ` · ${g.matchCount} match` : ''}</small></span>${icon('chev', 'chev')}</button>`).join('')
@@ -593,7 +658,7 @@ async function renderGroups() {
 }
 async function renderGroup() {
   if (!activeGroup) return renderGroups();
-  const [g, venues] = await Promise.all([rpc('group.get', { groupId: activeGroup }), rpc('venue.list')]);
+  const [g, venues] = await Promise.all([vrpc('group.get', { groupId: activeGroup }), vrpc('venue.list')]);
   currentGroup = g;
   const ready = g.size >= 2 && g.venue;
   shell(`<div class="back-row"><button class="icon-btn" data-view="groups" aria-label="Voltar">${icon('back')}</button></div>
@@ -671,7 +736,7 @@ async function renderGroupChat() {
   if (!groupChat) return renderGroups();
   const r = await rpc('group.messages', groupChat);
   activeGroup = r.groupId;
-  app.innerHTML = `<div class="chat page">
+  paintedSeq = navSeq; app.innerHTML = `<div class="chat page">
     <header class="chat-head"><button class="icon-btn" data-group="${esc(r.groupId)}" aria-label="Voltar">${icon('back')}</button>
       <span class="avatar sm">${icon('users')}</span>
       <div class="grow"><b>${esc(r.title)}</b><small>${esc(r.subtitle)}</small></div></header>
@@ -706,7 +771,7 @@ async function joinPendingGroup() {
  * Perfil, créditos, bebidas, avisos
  * ========================================================================= */
 async function renderProfile() {
-  const d = await rpc('auth.me');
+  const d = await vrpc('auth.me');
   const u = me = d.user;
   const roleChip = u.role === 'admin' ? `<span class="chip red">${icon('shield')} Admin</span>` : u.role === 'owner' ? `<span class="chip red">${icon('store')} Dono de bar</span>` : '';
   const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.navigator.standalone;
@@ -739,7 +804,7 @@ async function renderProfile() {
       <div class="btn-row"><button class="btn ghost sm" data-action="logout">${icon('logout', 'sm')} Sair</button><button class="btn danger sm" data-action="delete-account">${icon('trash', 'sm')} Excluir conta</button></div></div></div>`);
 }
 async function renderCredits() {
-  const c = await rpc('billing.credits');
+  const c = await vrpc('billing.credits');
   shell(`<div class="back-row"><button class="icon-btn" data-view="profile" aria-label="Voltar">${icon('back')}</button></div>` + pageHead('Destaque seu interesse', 'Super <em>Match</em>', 'A pessoa fica sabendo que você deu Super Match antes mesmo de ver seu perfil.') +
     `<div class="stats"><div class="stat hot"><b>${esc(c.credits)}</b><span>créditos disponíveis</span></div><div class="stat"><b>${money(c.nextPriceCents / 100)}</b><span>próximo crédito</span></div></div>
     <div class="card" style="margin-top:14px"><p>Os 3 primeiros custam R$ 0,50 cada; a partir do 4º, R$ 1,00. Você já usou ${esc(c.used)} e comprou ${esc(c.purchased)}.</p>
@@ -772,7 +837,7 @@ function maybeDrinkPopup(list) {
   return true;
 }
 async function renderNotifications() {
-  const ns = await rpc('notification.list');
+  const ns = await vrpc('notification.list');
   unread = ns.filter(n => !n.read).length;
   const ic = t => ({ match: 'heart', message: 'chat', drink: 'glass', drink_sent: 'glass', drink_status: 'glass', super_match: 'star', credits: 'star', venue_status: 'store', admin_alert: 'shield', group: 'users', group_vote: 'users', group_match: 'users', group_invite: 'users' }[t] || 'bell');
   const extra = n => n.type === 'drink' && n.canRespond ? `<button class="btn sm" style="margin-top:10px" data-drink-profile="${esc(n.data.orderId)}">${icon('user', 'sm')} Ver perfil de ${esc(n.data.fromName || 'quem enviou')}</button>`
@@ -794,7 +859,7 @@ const venueFields = (v = {}) => `
   <div class="grid2"><div class="field"><label>Cidade</label><input name="city" value="${esc(v.city || '')}" required></div><div class="field"><label>UF</label><input name="state" value="${esc(v.state || '')}" maxlength="2" required style="text-transform:uppercase"></div></div>
   <div class="field"><label>Horário de funcionamento</label><input name="openingHours" value="${esc(v.openingHours || '')}" placeholder="Ex.: Ter–Dom, 18h às 02h"></div>`;
 async function renderBar() {
-  const v = await rpc('venue.mine');
+  const v = await vrpc('venue.mine');
   if (!v) {
     shell(pageHead('Para estabelecimentos', 'Traga seu bar pro <em>LOCALMATCH’S</em>', 'Depois da aprovação você recebe QR Code de check-in, cardápio, painel de pedidos e acesso para o garçom.') +
       `<div class="card"><form class="form" data-form="apply-venue">${venueFields()}<button class="btn">Enviar para aprovação</button></form></div>`);
@@ -811,7 +876,7 @@ async function renderBar() {
     if (!rejected) startVenueStatusPolling();
     return;
   }
-  if (uiRole() !== 'owner' && uiRole() !== 'admin') { const fresh = await rpc('auth.me'); me = fresh.user; }
+  if (uiRole() !== 'owner' && uiRole() !== 'admin') { const fresh = await vrpc('auth.me'); me = fresh.user; }
   const d = v.dashboard || {}, menu = v.menu || { categories: [], products: [] };
   const catName = id => (menu.categories.find(c => c.id === id) || {}).name || '';
   shell(`${pageHead('Painel do estabelecimento', esc(v.name))}
@@ -850,7 +915,7 @@ async function renderWaiter() {
       <div class="btn-row"><button class="btn sm" ${attr}="${esc(o.id)}" data-status="delivered">${icon('check', 'sm')} Entregue</button><button class="btn ghost sm" ${attr}="${esc(o.id)}" data-status="not_found">Não achei</button></div></div>`;
   if (waiterToken) {
     const r = await rpc('waiter.publicOrders', { waiterToken });
-    app.innerHTML = `<div class="shell wide bare"><header class="topbar" style="grid-template-columns:1fr auto"><div class="mid" style="justify-content:flex-start;padding-left:8px">${iconFill('flame')}${WORDMARK('sm')}</div><button class="btn ghost sm" data-action="refresh-waiter">${icon('refresh', 'sm')} Atualizar</button></header>
+    paintedSeq = navSeq; app.innerHTML = `<div class="shell wide bare"><header class="topbar" style="grid-template-columns:1fr auto"><div class="mid" style="justify-content:flex-start;padding-left:8px">${iconFill('flame')}${WORDMARK('sm')}</div><button class="btn ghost sm" data-action="refresh-waiter">${icon('refresh', 'sm')} Atualizar</button></header>
       <main class="page">${pageHead('Equipe do bar', 'Pedidos · ' + esc(r.venue), 'Entregue a bebida e marque como entregue. Atualiza sozinho a cada 10 segundos.')}<div class="list">${r.orders.map(o => orderCard(o, 'data-waiter-order')).join('') || empty('glass', 'Nenhum pedido pendente', 'Os novos pedidos aparecem aqui.')}</div></main></div>`;
     startWaiterPolling();
     return;
@@ -861,7 +926,7 @@ async function renderWaiter() {
 }
 async function renderAdmin() {
   if (me.role !== 'admin') { toast('Acesso administrativo restrito.', true); view = 'home'; return renderHome(); }
-  const [ov, venues, reports, users, fin] = await Promise.all([rpc('admin.overview'), rpc('admin.venues'), rpc('admin.reports'), rpc('admin.users'), rpc('admin.finance')]);
+  const [ov, venues, reports, users, fin] = await Promise.all([vrpc('admin.overview'), vrpc('admin.venues'), vrpc('admin.reports'), vrpc('admin.users'), vrpc('admin.finance')]);
   adminFin = fin;
   const R = c => money((c || 0) / 100), PAY = { pix: 'Pix', card: 'Cartão', caixa: 'Caixa' }, ST = { pending: 'a entregar', delivered: 'entregue', not_found: 'não achou' };
   const st = s => s === 'approved' ? '<span class="chip green">aprovado</span>' : s === 'pending' ? '<span class="chip yellow">em análise</span>' : s === 'rejected' ? '<span class="chip red">rejeitado</span>' : `<span class="chip">${esc(s)}</span>`;
@@ -979,12 +1044,24 @@ async function enterApp() {
   if (await joinPendingGroup()) return;
   await renderView(uiRole() === 'owner' ? 'bar' : uiRole() === 'admin' ? 'admin' : 'home');
   if (boot.venueId && boot.qrToken) await autoCheckin();
+  warmTabs();
+}
+/* Depois que a primeira tela aparece, já busca as outras abas para o clique abrir na hora. */
+function warmTabs() {
+  setTimeout(() => {
+    if (!me) return;
+    const r = uiRole();
+    const list = r === 'owner' ? ['waiter.orders', 'notification.list', 'auth.me', 'venue.mine']
+      : r === 'admin' ? ['venue.mine', 'notification.list', 'auth.me', 'admin.overview', 'admin.venues', 'admin.reports', 'admin.users', 'admin.finance', 'checkin.mine', 'venue.list']
+      : ['venue.list', 'social.matches', 'auth.me', 'notification.list'].concat(checkin ? ['drink.sendable'] : []);
+    list.forEach(a => warm(a));
+  }, 700);
 }
 function forceLogout(msg) {
-  token = ''; me = null; pre = null; localStorage.removeItem('lm_mode'); unread = 0; lastNoticeId = null; checkin = null; discovery = []; activeMatch = null; localStorage.removeItem('lm_token'); clearTimers(); authMode = 'login'; authRender(); if (msg) toast(msg, true);
+  token = ''; me = null; pre = null; localStorage.removeItem('lm_mode'); unread = 0; lastNoticeId = null; checkin = null; discovery = []; swiped.clear(); viewCache.clear(); activeMatch = null; localStorage.removeItem('lm_token'); clearTimers(); authMode = 'login'; authRender(); if (msg) toast(msg, true);
 }
 function fatal(msg) {
-  app.innerHTML = `<div class="scene"><div class="lights" style="opacity:.5"></div><div class="onb" style="justify-content:center;text-align:center">${LOGO}<h1 class="title" style="margin:18px 0 8px">Ops, algo deu errado</h1><p class="lead">${esc(msg)}</p><div class="stack" style="margin-top:24px"><button class="btn" data-action="reload">Tentar novamente</button></div></div></div>`;
+  paintedSeq = navSeq; app.innerHTML = `<div class="scene"><div class="lights" style="opacity:.5"></div><div class="onb" style="justify-content:center;text-align:center">${LOGO}<h1 class="title" style="margin:18px 0 8px">Ops, algo deu errado</h1><p class="lead">${esc(msg)}</p><div class="stack" style="margin-top:24px"><button class="btn" data-action="reload">Tentar novamente</button></div></div></div>`;
 }
 function comingSoon() {
   console.warn('LOCALMATCH’S: API_URL vazia. Edite config.js e coloque a URL /exec da implantação do Apps Script.');
@@ -1038,8 +1115,8 @@ app.addEventListener('click', async e => {
         case 'reload': return location.reload();
         case 'geo-allow': localStorage.setItem('lm_geo_asked', '1'); try { await geolocate(); toast('Localização liberada.'); } catch (err) { toast(err.message, true); } return (locationAskRender.next || enterApp)();
         case 'geo-skip': localStorage.setItem('lm_geo_asked', '1'); return (locationAskRender.next || enterApp)();
-        case 'mode-client': localStorage.setItem('lm_mode', 'client'); toast('Modo cliente: faça check-in no QR de um bar.'); return renderView('home');
-        case 'mode-admin': localStorage.removeItem('lm_mode'); return renderView('admin');
+        case 'mode-client': localStorage.setItem('lm_mode', 'client'); toast('Modo cliente: faça check-in no QR de um bar.'); warmTabs(); return renderView('home');
+        case 'mode-admin': localStorage.removeItem('lm_mode'); warmTabs(); return renderView('admin');
         case 'logout': try { await rpc('auth.logout'); } catch (err) {} return forceLogout(), toast('Você saiu da conta.');
         case 'leave-checkin': if (!(await ask('Sair do bar?', 'Sua foto da noite será removida e você deixa de aparecer para as pessoas daqui.', 'Sair do bar', true))) return; await rpc('checkin.leave'); toast('Você saiu do bar.'); return renderView('home');
         case 'refresh-venue': return withBusy(b, async () => { const v = await rpc('venue.mine'); if (v && v.status === 'approved') { const d = await rpc('auth.me'); me = d.user; toast('Cadastro aprovado. Painel liberado.'); return renderBar(); } toast(v && v.status === 'rejected' ? 'O cadastro precisa de ajustes.' : 'Seu cadastro ainda está em análise.'); });
@@ -1082,7 +1159,7 @@ app.addEventListener('click', async e => {
     }
     if (b.dataset.drinkResponse) return withBusy(b, async () => { const r = await rpc('drink.respond', { orderId: b.dataset.drinkResponse, response: b.dataset.response }); closeSheet(); if (r.match && r.person) return showMatch(r.person, r.match); toast(b.dataset.response === 'like' ? 'Curtida enviada.' : 'Bebida dispensada.'); if (view === 'notifications') return renderNotifications(); });
     if (b.dataset.removeVenuePhoto !== undefined) { if (!(await ask('Remover foto?', 'A foto sai da página pública do bar.', 'Remover', true))) return; await rpc('venue.photo.remove', { index: Number(b.dataset.removeVenuePhoto) }); toast('Foto removida.'); return renderBar(); }
-    if (b.dataset.notification) { await rpc('notification.read', { notificationId: b.dataset.notification }); return renderNotifications(); }
+    if (b.dataset.notification) { const row = b.closest('.item'); if (row) row.style.opacity = .6; b.remove(); unread = Math.max(0, unread - 1); rpc('notification.read', { notificationId: b.dataset.notification }).catch(err => toast(err.message, true)); return; }
     if (b.dataset.copy) { try { await navigator.clipboard.writeText(b.dataset.copy); toast('Link copiado.'); } catch (err) { toast('Não foi possível copiar. Selecione o link e copie manualmente.', true); } return; }
     if (b.dataset.waiterOrder) return withBusy(b, async () => { await rpc('waiter.publicUpdate', { waiterToken, orderId: b.dataset.waiterOrder, status: b.dataset.status }); toast('Pedido atualizado.'); return renderWaiter(); });
     if (b.dataset.ownerOrder) return withBusy(b, async () => { await rpc('waiter.update', { orderId: b.dataset.ownerOrder, status: b.dataset.status }); toast('Pedido atualizado.'); return renderWaiter(); });
@@ -1125,7 +1202,7 @@ app.addEventListener('submit', async e => {
       }
       case 'review': await rpc('review.save', b); toast('Avaliação enviada.'); return renderVenue();
       case 'report': await rpc('social.report', b); closeSheet(); return toast('Denúncia enviada para análise.');
-      case 'send-drink': { const r = await rpc('drink.send', b); if (r.payUrl) { toast('Abrindo o pagamento…'); location.href = r.payUrl; return; } closeSheet(); toast(`Bebida enviada! Pague ${money(r.totalCents / 100)} no caixa.`); discoverIndex++; return renderDeck(); }
+      case 'send-drink': { const r = await rpc('drink.send', b); if (r.payUrl) { toast('Abrindo o pagamento…'); location.href = r.payUrl; return; } swiped.add(b.toId); closeSheet(); toast(`Bebida enviada! Pague ${money(r.totalCents / 100)} no caixa.`); discoverIndex++; return renderDeck(); }
       case 'night-photo': {
         if (!f.photo.files[0]) throw new Error('Selecione uma imagem.');
         await rpc('checkin.photo', { photoData: await uploadData(f.photo.files[0], 1000) });
