@@ -10,6 +10,8 @@ const HAS_GAS = !!(window.google && google.script && google.script.run);
 const $ = (s, root = document) => root.querySelector(s);
 const app = $('#app');
 
+/** Grupos desligado por enquanto (código e dados guardados para depois). */
+const FEATURES = { groups: false };
 const qs = new URLSearchParams(location.search);
 const clean = v => String(v || '').replace(/[^A-Za-z0-9_-]/g, '');
 const boot = window.LM_BOOT || { venueId: clean(qs.get('venue')), qrToken: clean(qs.get('qr')), waiterToken: clean(qs.get('garcom')) };
@@ -17,7 +19,8 @@ if (!boot.venueId && sessionStorage.getItem('lm_pending_qr')) {
   try { Object.assign(boot, JSON.parse(sessionStorage.getItem('lm_pending_qr'))); } catch (e) {}
 }
 if (boot.venueId && boot.qrToken) sessionStorage.setItem('lm_pending_qr', JSON.stringify({ venueId: boot.venueId, qrToken: boot.qrToken }));
-if (qs.get('grupo')) sessionStorage.setItem('lm_pending_group', String(qs.get('grupo')).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64));
+const payReturn = qs.get('pagamento') ? { order: clean(qs.get('pagamento')), status: clean(qs.get('collection_status') || qs.get('status')) } : null;
+if (FEATURES.groups && qs.get('grupo')) sessionStorage.setItem('lm_pending_group', String(qs.get('grupo')).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64));
 if (location.search && !window.LM_BOOT) { try { history.replaceState({}, '', location.pathname); } catch (e) {} }
 
 let token = localStorage.getItem('lm_token') || '';
@@ -28,6 +31,7 @@ let activeGroup = null, currentGroup = null, groupInvite = null, groupChat = nul
 let chatTimer = null, chatTick = null, notificationTimer = null, waiterTimer = null, venueStatusTimer = null, slideTimer = null;
 let chatPollLock = false, notificationPollLock = false, unread = 0, lastNoticeId = null;
 let waiterToken = boot.waiterToken || '';
+let adminFin = null;
 let installPrompt = null;
 
 /* =========================================================================
@@ -45,6 +49,9 @@ const coverStyle = id => `background:radial-gradient(80% 90% at 20% 10%,hsl(${hu
 
 /* Ícones (SVG 24x24) */
 const ICONS = {
+  card: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/>',
+  pix: '<path d="M12 2.8l3.6 3.6-3.6 3.6-3.6-3.6zM12 14l3.6 3.6-3.6 3.6-3.6-3.6zM2.8 12l3.6-3.6 3.6 3.6-3.6 3.6zM14 12l3.6-3.6 3.6 3.6-3.6 3.6z"/>',
+  cash: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>',
   flame: '<path d="M12 2.5c.9 3.6 5.8 5.7 5.8 11.2a5.8 5.8 0 0 1-11.6 0c0-2.9 1.7-4.8 3-5.8.1 2 1 3.1 2.3 3.2-.9-3.5.2-6.4.5-8.6z"/>',
   heart: '<path d="M12 20.3s-7.6-4.6-9.4-9.2C1.3 7.7 3.6 4.3 7.1 4.3c2 0 3.6 1.1 4.9 2.9 1.3-1.8 2.9-2.9 4.9-2.9 3.5 0 5.8 3.4 4.5 6.8-1.8 4.6-9.4 9.2-9.4 9.2z"/>',
   x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
@@ -248,7 +255,7 @@ const INTERESTS = [['Todos', 'Todos'], ['Homem', 'Homens'], ['Mulher', 'Mulheres
 function tabs() {
   if (me.role === 'owner') return [['bar', 'Painel', 'store'], ['waiter', 'Pedidos', 'glass'], ['notifications', 'Avisos', 'bell'], ['profile', 'Perfil', 'user']];
   if (me.role === 'admin') return [['admin', 'Admin', 'shield'], ['bar', 'Meu bar', 'store'], ['notifications', 'Avisos', 'bell'], ['profile', 'Perfil', 'user']];
-  return [['home', 'Descobrir', 'flame'], ['venues', 'Bares', 'pin'], ['matches', 'Matches', 'chat'], ['groups', 'Grupos', 'users'], ['profile', 'Perfil', 'user']];
+  return [['home', 'Descobrir', 'flame'], ['venues', 'Bares', 'pin'], ['matches', 'Matches', 'chat'], ...(FEATURES.groups ? [['groups', 'Grupos', 'users']] : []), ['profile', 'Perfil', 'user']];
 }
 const TAB_OF = { venue: 'venues', chat: 'matches', credits: 'profile', discover: 'home', group: 'groups', gdeck: 'groups', gchat: 'groups' };
 function shell(body, opts = {}) {
@@ -451,11 +458,14 @@ function personInfo() {
 async function sendDrinkUi() {
   const p = discovery[discoverIndex];
   if (!p) return;
-  const items = await rpc('drink.sendable');
+  const r = await rpc('drink.sendable');
+  const items = Array.isArray(r) ? r : r.items, online = !Array.isArray(r) && !!r.online;
   if (!items.length) return toast('Este bar ainda não tem bebidas disponíveis para envio.', true);
-  sheet(`<h2>Pagar uma bebida</h2><p class="lead">Para ${esc(p.name)}. O envio também conta como curtida. O pagamento é feito direto no bar.</p>
+  const opt = (v, ic, title, sub, on, checked) => `<label class="pay-opt ${on ? '' : 'off'}"><input type="radio" name="payment" value="${v}" ${checked ? 'checked' : ''} ${on ? '' : 'disabled'}><span class="pay-ic">${icon(ic)}</span><b>${title}</b><small>${on ? sub : 'Em breve'}</small></label>`;
+  sheet(`<h2>Pagar uma bebida</h2><p class="lead">Para ${esc(p.name)}. O envio também conta como curtida e o bar leva até a pessoa.</p>
     <form class="form" data-form="send-drink"><input type="hidden" name="toId" value="${esc(p.id)}">
       <div class="list">${items.map((x, i) => `<label class="item" style="cursor:pointer"><input type="radio" name="productId" value="${esc(x.id)}" ${i ? '' : 'checked'} style="accent-color:var(--red);width:18px;height:18px"><span class="grow"><b>${esc(x.name)}</b><small>${esc(x.category)}${x.description ? ' · ' + esc(x.description) : ''}</small></span><b>${money(x.price)}</b></label>`).join('')}</div>
+      <div class="field" style="margin-top:4px"><label>Como você quer pagar?</label><div class="pay-opts">${opt('pix', 'pix', 'Pix', 'Na hora, pelo app', online, online)}${opt('card', 'card', 'Cartão', 'Crédito ou débito', online, false)}${opt('caixa', 'cash', 'No caixa', 'Paga no balcão', true, !online)}</div></div>
       <button class="btn">${icon('glass', 'sm')} Enviar bebida</button></form>`);
 }
 function nightPhotoSheet() {
@@ -672,6 +682,7 @@ async function refreshGroupChat() {
   if (nearBottom) box.scrollTop = box.scrollHeight;
 }
 async function joinPendingGroup() {
+  if (!FEATURES.groups) return false;
   const code = sessionStorage.getItem('lm_pending_group');
   if (!code || !me || me.role === 'owner' || me.role === 'admin') return false;
   sessionStorage.removeItem('lm_pending_group');
@@ -756,7 +767,7 @@ async function renderNotifications() {
     : n.type === 'group_invite' && !n.read && n.data.invite ? `<button class="btn sm" style="margin-top:10px" data-join-invite="${esc(n.data.invite)}" data-notice="${esc(n.id)}">${icon('users', 'sm')} Entrar no grupo</button>`
     : n.type === 'group_invite' ? ''
     : n.type === 'group_match' && n.data.groupMatchId ? `<button class="btn sm" style="margin-top:10px" data-gchat="match:${esc(n.data.groupMatchId)}">${icon('chat', 'sm')} Abrir chat dos grupos</button>`
-    : /^group/.test(n.type) && n.data.groupId ? `<button class="btn ghost sm" style="margin-top:10px" data-group="${esc(n.data.groupId)}">${icon('users', 'sm')} Ver grupo</button>` : '';
+    : FEATURES.groups && /^group/.test(n.type) && n.data.groupId ? `<button class="btn ghost sm" style="margin-top:10px" data-group="${esc(n.data.groupId)}">${icon('users', 'sm')} Ver grupo</button>` : '';
   shell(pageHead('Avisos', 'Notificações') + `<div class="list">${ns.map(n => `<div class="item" style="opacity:${n.read ? .6 : 1}"><span class="item-ic">${icon(ic(n.type))}</span><span class="grow"><b>${esc(n.title)}</b><small style="white-space:normal">${esc(n.body)} · ${fmtDate(n.createdAt)}</small>${extra(n)}</span>${n.read ? '' : `<button class="icon-btn" data-notification="${esc(n.id)}" aria-label="Marcar como lida">${icon('check', 'sm')}</button>`}</div>`).join('') || empty('bell', 'Tudo em dia', 'Você ainda não tem notificações.')}</div>`);
 }
 
@@ -795,8 +806,8 @@ async function renderBar() {
     <div class="stats"><div class="stat hot"><b>${esc(d.present || 0)}</b><span>Presentes agora</span></div><div class="stat"><b>${esc(d.visits24h || 0)}</b><span>Check-ins em 24h</span></div><div class="stat"><b>${esc(d.matches24h || 0)}</b><span>Matches em 24h</span></div><div class="stat"><b>${esc(d.ordersPending || 0)}</b><span>Pedidos pendentes</span></div></div>
     <div class="cols" style="margin-top:14px">
       <div class="card"><h3>${icon('qr', 'sm')} QR Code de check-in</h3><p>Exiba na entrada. O check-in só funciona a até 150 m do bar, então salve a localização estando no local.</p>
-        <div id="qr-area" class="center"><button class="btn" data-action="create-qr">${icon('qr', 'sm')} Gerar / trocar QR</button></div>
-        <button class="btn ghost" data-action="venue-location">${icon('gps', 'sm')} Salvar localização do bar</button><p class="tiny" style="margin-top:8px">Ao gerar um QR novo, o anterior para de funcionar.</p></div>
+        <div id="qr-area" class="center"><button class="btn" data-action="show-qr">${icon('qr', 'sm')} Mostrar QR Code</button></div>
+        <button class="btn ghost" data-action="venue-location">${icon('gps', 'sm')} Salvar localização do bar</button><p class="tiny" style="margin-top:8px">O QR é fixo: imprima uma vez e use sempre. Só troque se ele for copiado por alguém de fora.</p></div>
       <div class="card"><h3>${icon('users', 'sm')} Acesso do garçom</h3><p>Link privado para ver e atualizar os pedidos de bebida. Gerar outro invalida o anterior.</p>
         <button class="btn ghost" data-action="waiter-link">${icon('link', 'sm')} Gerar link privado</button><div id="waiter-link-area"></div>
         <button class="btn" data-view="waiter">${icon('glass', 'sm')} Abrir pedidos</button></div>
@@ -822,7 +833,7 @@ async function renderWaiter() {
   if (waiterTimer) clearInterval(waiterTimer);
   waiterTimer = null;
   const orderCard = (o, attr) => `<div class="card"><div class="row">${o.toPhoto ? `<img src="${esc(o.toPhoto)}" alt="" style="width:84px;height:84px;object-fit:cover;border-radius:16px;flex:none">` : `<span class="item-ic" style="width:84px;height:84px;border-radius:16px">${icon('user', 'lg')}</span>`}
-      <div class="grow" style="flex:1;min-width:0"><span class="chip yellow">Pendente · ${fmtTime(o.createdAt)}</span><h3 style="margin-top:8px">${esc(o.productName)}</h3><p>Para <b style="color:var(--text)">${esc(o.toName)}</b> · de ${esc(o.fromName)}${o.price != null ? ' · ' + money(o.price) : ''}</p></div></div>
+      <div class="grow" style="flex:1;min-width:0"><span class="chip yellow">Pendente · ${fmtTime(o.createdAt)}</span><h3 style="margin-top:8px">${esc(o.productName)}</h3><p>Para <b style="color:var(--text)">${esc(o.toName)}</b> · de ${esc(o.fromName)}</p>${o.payment && o.payment !== 'caixa' ? `<span class="chip green" style="margin-top:8px">${icon('check')} Pago pelo app</span>` : `<span class="chip red" style="margin-top:8px">${icon('cash')} Cobrar ${money((o.chargeCents || 0) / 100)} de ${esc(o.fromName)} no caixa</span>`}</div></div>
       <div class="btn-row"><button class="btn sm" ${attr}="${esc(o.id)}" data-status="delivered">${icon('check', 'sm')} Entregue</button><button class="btn ghost sm" ${attr}="${esc(o.id)}" data-status="not_found">Não achei</button></div></div>`;
   if (waiterToken) {
     const r = await rpc('waiter.publicOrders', { waiterToken });
@@ -837,11 +848,18 @@ async function renderWaiter() {
 }
 async function renderAdmin() {
   if (me.role !== 'admin') { toast('Acesso administrativo restrito.', true); view = 'home'; return renderHome(); }
-  const [ov, venues, reports, users] = await Promise.all([rpc('admin.overview'), rpc('admin.venues'), rpc('admin.reports'), rpc('admin.users')]);
+  const [ov, venues, reports, users, fin] = await Promise.all([rpc('admin.overview'), rpc('admin.venues'), rpc('admin.reports'), rpc('admin.users'), rpc('admin.finance')]);
+  adminFin = fin;
+  const R = c => money((c || 0) / 100), PAY = { pix: 'Pix', card: 'Cartão', caixa: 'Caixa' }, ST = { pending: 'a entregar', delivered: 'entregue', not_found: 'não achou' };
   const st = s => s === 'approved' ? '<span class="chip green">aprovado</span>' : s === 'pending' ? '<span class="chip yellow">em análise</span>' : s === 'rejected' ? '<span class="chip red">rejeitado</span>' : `<span class="chip">${esc(s)}</span>`;
   shell(pageHead('Controle da plataforma', 'Administração') +
     `<div class="stats"><div class="stat"><b>${ov.users}</b><span>Contas</span></div><div class="stat"><b>${ov.activeUsers}</b><span>Ativas</span></div><div class="stat hot"><b>${ov.pendingVenues}</b><span>Bares em análise</span></div><div class="stat hot"><b>${ov.reports}</b><span>Denúncias abertas</span></div></div>
-    <div class="card" style="margin-top:14px"><h3>Estabelecimentos</h3><div class="table-wrap"><table class="table"><thead><tr><th>Bar</th><th>Local</th><th>Status</th><th></th></tr></thead><tbody>${venues.map(v => `<tr><td>${esc(v.name)}</td><td>${esc(v.city)} - ${esc(v.state)}</td><td>${st(v.status)}</td><td style="white-space:nowrap">${v.status === 'pending' ? `<button class="btn sm" data-admin-venue="${esc(v.id)}" data-status="approved">Aprovar</button><button class="btn danger sm" data-admin-venue="${esc(v.id)}" data-status="rejected">Rejeitar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nenhum cadastro.</td></tr>'}</tbody></table></div></div>
+    <div class="card" style="margin-top:14px"><div class="row between"><h3>${icon('chart', 'sm')} Financeiro · margem de ${fin.feePct}%</h3><button class="btn ghost sm" data-action="finance-csv">${icon('download', 'sm')} Baixar planilha</button></div>
+      <p class="tiny" style="margin:4px 0 12px">Só a administração vê esta parte. O cliente vê o preço final e o bar vê o preço dele. ${fin.onlinePay ? 'Pix e cartão ativos.' : 'Pix e cartão desligados: falta configurar o Mercado Pago.'}</p>
+      <div class="stats"><div class="stat"><b>${fin.totals.delivered}</b><span>Bebidas entregues</span></div><div class="stat"><b>${R(fin.totals.salesCents)}</b><span>Vendido pelo app</span></div><div class="stat hot"><b>${R(fin.totals.feeCents)}</b><span>Nossa parte</span></div><div class="stat"><b>${R(fin.totals.refundCents)}</b><span>A devolver a clientes</span></div></div>
+      <div class="table-wrap" style="margin-top:12px"><table class="table"><thead><tr><th>Bar</th><th>Entregues</th><th>Nossa parte</th><th>Pago no app: repassar ao bar</th><th>No caixa: o bar nos deve</th><th>Saldo</th></tr></thead><tbody>${fin.venues.map(v => `<tr><td>${esc(v.name)}</td><td>${v.delivered}</td><td>${R(v.feeCents)}</td><td>${R(v.appBarCents)}</td><td>${R(v.counterFeeCents)}</td><td><b style="color:${v.balanceCents >= 0 ? 'var(--green)' : 'var(--red)'}">${v.balanceCents >= 0 ? 'Bar nos paga ' : 'Pagamos ao bar '}${R(Math.abs(v.balanceCents))}</b></td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nenhuma bebida entregue ainda.</td></tr>'}</tbody></table></div>
+      <details style="margin-top:12px"><summary class="tiny" style="cursor:pointer">Últimos pedidos (${fin.orders.length})</summary><div class="table-wrap" style="margin-top:8px"><table class="table"><thead><tr><th>Data</th><th>Bar</th><th>Bebida</th><th>Preço do bar</th><th>Nossa parte</th><th>Cliente pagou</th><th>Pagamento</th><th>Status</th></tr></thead><tbody>${fin.orders.slice(0, 100).map(o => `<tr><td>${fmtDate(o.createdAt)}</td><td>${esc(o.venue)}</td><td>${esc(o.product)}</td><td>${R(o.barCents)}</td><td>${R(o.feeCents)}</td><td>${R(o.totalCents)}</td><td>${PAY[o.method] || esc(o.method)}${o.method !== 'caixa' ? (o.paid ? ' · pago' : ' · pendente') : ''}</td><td>${ST[o.status] || esc(o.status)}</td></tr>`).join('')}</tbody></table></div></details></div>
+    <div class="card"><h3>Estabelecimentos</h3><div class="table-wrap"><table class="table"><thead><tr><th>Bar</th><th>Local</th><th>Status</th><th></th></tr></thead><tbody>${venues.map(v => `<tr><td>${esc(v.name)}</td><td>${esc(v.city)} - ${esc(v.state)}</td><td>${st(v.status)}</td><td style="white-space:nowrap">${v.status === 'pending' ? `<button class="btn sm" data-admin-venue="${esc(v.id)}" data-status="approved">Aprovar</button><button class="btn danger sm" data-admin-venue="${esc(v.id)}" data-status="rejected">Rejeitar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nenhum cadastro.</td></tr>'}</tbody></table></div></div>
     <div class="card"><h3>Denúncias</h3><div class="list" style="margin-top:8px">${reports.map(r => `<div class="item" style="flex-wrap:wrap"><span class="item-ic">${icon('flag')}</span><span class="grow"><b>${esc(r.reason)}</b><small style="white-space:normal">${esc(r.details || 'Sem detalhes')} · ${fmtDate(r.createdAt)}</small></span>${r.status === 'open' ? `<div class="btn-row"><button class="btn sm" data-admin-report="${esc(r.id)}" data-status="resolved">Resolver</button><button class="btn ghost sm" data-admin-report="${esc(r.id)}" data-status="dismissed">Descartar</button></div>` : `<span class="chip">${esc(r.status)}</span>`}</div>`).join('') || '<p class="tiny">Nenhuma denúncia.</p>'}</div></div>
     <div class="card"><h3>Contas</h3><div class="table-wrap"><table class="table"><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Status</th><th></th></tr></thead><tbody>${users.map(u => `<tr><td>${esc(u.name)}</td><td class="break">${esc(u.email)}</td><td>${esc(u.role)}</td><td>${esc(u.status)}</td><td>${u.role !== 'admin' && u.status !== 'deleted' ? `<button class="btn ${u.status === 'active' ? 'danger' : 'ghost'} sm" data-admin-user="${esc(u.id)}" data-status="${u.status === 'active' ? 'suspended' : 'active'}">${u.status === 'active' ? 'Suspender' : 'Reativar'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`, { wide: true });
 }
@@ -943,6 +961,7 @@ async function loginComplete(data) {
   return enterApp();
 }
 async function enterApp() {
+  if (payReturn) setTimeout(() => toast(payReturn.status === 'approved' ? 'Pagamento aprovado! O bar já recebeu o pedido.' : payReturn.status === 'rejected' || payReturn.status === 'null' ? 'O pagamento não foi concluído. A bebida não foi enviada.' : 'Pagamento em análise. Assim que for aprovado, o bar recebe o pedido.', payReturn.status === 'rejected' || payReturn.status === 'null'), 600);
   if (await joinPendingGroup()) return;
   await renderView(me.role === 'owner' ? 'bar' : me.role === 'admin' ? 'admin' : 'home');
   if (boot.venueId && boot.qrToken) await autoCheckin();
@@ -1018,10 +1037,11 @@ app.addEventListener('click', async e => {
         case 'close-match': $('.match-screen')?.remove(); return renderDeck();
         case 'night-photo': return nightPhotoSheet();
         case 'delete-account': return sheet(`<h2>Excluir conta</h2><p class="lead">Seus dados de identificação serão anonimizados. Mensagens e registros mínimos podem ser mantidos por segurança. Isso não pode ser desfeito.</p><form class="form" data-form="delete-account"><div class="field"><label>Digite EXCLUIR para confirmar</label><input name="confirm" required autocomplete="off"></div><button class="btn danger">Excluir minha conta</button></form>`);
-        case 'create-qr': return withBusy(b, async () => { const q = await rpc('venue.rotateQr'); const area = $('#qr-area'); if (area) area.innerHTML = `<img class="qr-img" alt="QR Code de check-in" src="https://api.qrserver.com/v1/create-qr-code/?size=400x400&margin=0&data=${encodeURIComponent(q.url)}"><p class="tiny break">${esc(q.url)}</p><div class="btn-row"><button class="btn ghost sm" data-copy="${esc(q.url)}">${icon('copy', 'sm')} Copiar link</button><button class="btn ghost sm" data-action="create-qr">${icon('refresh', 'sm')} Trocar QR</button></div>`; });
+        case 'show-qr': case 'create-qr': return withBusy(b, async () => { if (b.dataset.action === 'create-qr' && !(await ask('Trocar o QR Code?', 'O QR impresso para de funcionar na hora. Use só se ele foi copiado por alguém de fora.', 'Trocar QR', true))) return; const q = await rpc(b.dataset.action === 'create-qr' ? 'venue.rotateQr' : 'venue.qr'); const area = $('#qr-area'); if (area) area.innerHTML = `<img class="qr-img" alt="QR Code de check-in" src="https://api.qrserver.com/v1/create-qr-code/?size=400x400&margin=0&data=${encodeURIComponent(q.url)}"><p class="tiny break">${esc(q.url)}</p><div class="btn-row"><button class="btn ghost sm" data-copy="${esc(q.url)}">${icon('copy', 'sm')} Copiar link</button><button class="btn ghost sm" data-action="create-qr">${icon('refresh', 'sm')} Trocar QR</button></div>`; });
         case 'venue-location': return withBusy(b, async () => { const g = await geolocate(); if (g.accuracy > 50) throw new Error('Precisão do GPS: ' + Math.round(g.accuracy) + ' m. Precisa ser até 50 m — tente perto da entrada, em local aberto.'); await rpc('venue.location', g); toast('Localização do bar salva.'); return renderBar(); });
         case 'waiter-link': return withBusy(b, async () => { const r = await rpc('waiter.link'); const area = $('#waiter-link-area'); if (area) area.innerHTML = `<p class="tiny break" style="margin-top:10px">${esc(r.url)}</p><button class="btn ghost sm" data-copy="${esc(r.url)}">${icon('copy', 'sm')} Copiar link</button>`; });
         case 'refresh-waiter': return renderWaiter();
+        case 'finance-csv': { if (!adminFin) return; const c = x => (Number(x || 0) / 100).toFixed(2).replace('.', ','), q = x => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"'; const rows = [['Data', 'Bar', 'Bebida', 'Quem enviou', 'Quem recebeu', 'Preço do bar', 'Nossa parte (' + adminFin.feePct + '%)', 'Cliente pagou', 'Pagamento', 'Pago no app', 'Status']].concat(adminFin.orders.map(o => [new Date(o.createdAt).toLocaleString('pt-BR'), o.venue, o.product, o.from, o.to, c(o.barCents), c(o.feeCents), c(o.totalCents), o.method, o.paid ? 'sim' : 'não', o.status])); const blob = new Blob(['\ufeff' + rows.map(r => r.map(q).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'localmatchs-financeiro-' + new Date().toISOString().slice(0, 10) + '.csv'; document.body.appendChild(a); a.click(); a.remove(); return; }
         case 'subscribe': return withBusy(b, async () => { const r = await rpc('billing.subscription'); if (r.url) window.location.href = r.url; });
         case 'cancel-subscription': if (!(await ask('Cancelar assinatura?', 'A cobrança recorrente deste bar será cancelada no Mercado Pago.', 'Cancelar assinatura', true))) return; await rpc('billing.cancelSubscription'); toast('Cancelamento solicitado.'); return renderBar();
         case 'chat-menu': return chatMenu();
@@ -1089,7 +1109,7 @@ app.addEventListener('submit', async e => {
       }
       case 'review': await rpc('review.save', b); toast('Avaliação enviada.'); return renderVenue();
       case 'report': await rpc('social.report', b); closeSheet(); return toast('Denúncia enviada para análise.');
-      case 'send-drink': await rpc('drink.send', b); closeSheet(); toast('Bebida enviada! O bar vai levar até a pessoa.'); discoverIndex++; return renderDeck();
+      case 'send-drink': { const r = await rpc('drink.send', b); if (r.payUrl) { toast('Abrindo o pagamento…'); location.href = r.payUrl; return; } closeSheet(); toast(`Bebida enviada! Pague ${money(r.totalCents / 100)} no caixa.`); discoverIndex++; return renderDeck(); }
       case 'night-photo': {
         if (!f.photo.files[0]) throw new Error('Selecione uma imagem.');
         await rpc('checkin.photo', { photoData: await uploadData(f.photo.files[0], 1000) });
@@ -1155,7 +1175,10 @@ window.addEventListener('beforeunload', clearTimers);
  * PWA: service worker e instalação
  * ========================================================================= */
 if (!HAS_GAS && 'serviceWorker' in navigator && location.protocol !== 'file:') {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  // Quando sai versão nova, o service worker novo assume e a página recarrega uma vez sozinha.
+  const hadController = !!navigator.serviceWorker.controller; let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {}));
 }
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
 window.addEventListener('appinstalled', () => { installPrompt = null; toast('LOCALMATCH’S instalado!'); });

@@ -1,10 +1,10 @@
 /* LOCALMATCH’S — service worker: app shell offline + atualização em segundo plano.
  * Chamadas à API (POST no Apps Script) nunca passam pelo cache. */
-const VERSION = 'lm-v0.3.1';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'img/onb1.webp', 'img/onb2.webp', 'img/onb3.webp', 'img/match.webp', 'img/groups.webp', 'img/drinks.webp'];
+const VERSION = 'lm-v0.4.0';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'img/onb1.webp', 'img/onb2.webp', 'img/onb3.webp', 'img/match.webp', 'img/drinks.webp'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
@@ -26,10 +26,11 @@ self.addEventListener('fetch', e => {
     e.respondWith(fetch(req).then(r => { const copy = r.clone(); caches.open(VERSION).then(c => c.put(req, copy)); return r; }).catch(() => caches.match(req)));
     return;
   }
-  // Arquivos estáticos e fontes: cache imediato + atualização em segundo plano.
-  e.respondWith(caches.open(VERSION).then(async cache => {
-    const hit = await cache.match(req);
-    const net = fetch(req).then(r => { if (r.ok || r.type === 'opaque') cache.put(req, r.clone()); return r; }).catch(() => hit);
-    return hit || net;
-  }));
+  // Fontes: cache primeiro (não mudam).
+  if (isFont) {
+    e.respondWith(caches.open(VERSION).then(async cache => { const hit = await cache.match(req); return hit || fetch(req).then(r => { if (r.ok || r.type === 'opaque') cache.put(req, r.clone()); return r; }); }));
+    return;
+  }
+  // Arquivos do app: rede primeiro (sempre a versão nova), cache só quando estiver sem internet.
+  e.respondWith(fetch(req, { cache: 'no-cache' }).then(r => { if (r.ok) { const copy = r.clone(); caches.open(VERSION).then(c => c.put(req, copy)); } return r; }).catch(() => caches.match(req)));
 });

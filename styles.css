@@ -224,9 +224,9 @@ button.item:hover{border-color:var(--line2)}
 .avatar img{width:100%;height:100%;object-fit:cover}
 .avatar.sm{width:42px;height:42px;border-width:1.5px}
 .empty{text-align:center;padding:40px 20px;border:1px dashed var(--line2);border-radius:var(--r-lg);color:var(--muted)}
-.empty .ic{width:40px;height:40px;color:var(--red);margin:0 auto 12px;opacity:.9}
+.empty>.ic{display:block;width:40px;height:40px;color:var(--red);margin:0 auto 12px;opacity:.9}
 .empty b{display:block;color:var(--text);font-size:16px;margin-bottom:4px}
-.empty .btn{margin-top:16px}
+.empty .btn{display:flex;width:auto;max-width:100%;margin:16px auto 0}
 .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
 .stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:14px}
 .stat b{display:block;font:italic 800 28px/1 var(--display)}
@@ -443,3 +443,13 @@ button.item:hover{border-color:var(--line2)}
 .drink-profile>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .drink-profile .no-photo{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted2)}
 .drink-profile .dp-info{position:absolute;left:0;right:0;bottom:0;padding:16px;display:grid;gap:8px;justify-items:start}
+
+/* Pagamento da bebida: Pix, cartão ou no caixa */
+.pay-opts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.pay-opt{position:relative;display:grid;justify-items:center;text-align:center;gap:4px;padding:14px 6px 12px;border-radius:16px;background:var(--surface2);border:1.5px solid var(--line);cursor:pointer;transition:border-color .15s,background .15s}
+.pay-opt input{position:absolute;opacity:0;pointer-events:none}
+.pay-opt .pay-ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:#ff1a3c1a;color:var(--red)}
+.pay-opt b{font-size:14.5px}
+.pay-opt small{font-size:11.5px;color:var(--muted);line-height:1.25}
+.pay-opt:has(input:checked){border-color:var(--red);background:#ff1a3c14;box-shadow:0 0 0 3px #ff1a3c22}
+.pay-opt.off{opacity:.45;cursor:not-allowed}
