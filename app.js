@@ -319,7 +319,7 @@ async function renderHome() {
 function renderNoCheckin() {
   const incomplete = !me.gender || !me.interest;
   shell(`${incomplete ? `<button class="item" data-view="profile" style="margin-bottom:14px;border-color:#ffc44d55"><span class="item-ic" style="background:#ffc44d1a;color:var(--yellow)">${icon('sliders')}</span><span class="grow"><b>Complete seu perfil</b><small>Informe gênero e quem quer conhecer para liberar o check-in.</small></span>${icon('chev', 'chev')}</button>` : ''}
-    <div class="card glow hero-card"><div class="pin-pulse">${iconFill('pin')}</div>
+    <div class="card glow hero-card photo-hero"><div class="pin-pulse">${iconFill('pin')}</div>
       <div class="eyebrow">Check-in necessário</div>
       <h1 class="display" style="margin-top:8px">Em qual festa<br>você <em>está?</em></h1>
       <p class="muted">Escaneie o QR Code do LOCALMATCH’S na entrada do bar. O app confirma sua localização num raio de até 150 m.</p>
@@ -429,7 +429,7 @@ function showMatch(person, match) {
   const mine = (checkin && checkin.nightPhoto) || me.photo;
   const el = document.createElement('div');
   el.className = 'match-screen';
-  el.innerHTML = `<svg class="big-heart" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${ICONS.heart.match(/d="([^"]+)"/)[1]}"/></svg>
+  el.innerHTML = `<div class="match-bg" aria-hidden="true"><img src="img/match.webp" alt=""></div><svg class="big-heart" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${ICONS.heart.match(/d="([^"]+)"/)[1]}"/></svg>
     ${iconFill('flame', 'flame')}
     <h1 class="match-title">É <em>match!</em></h1><p class="lead">Vocês curtiram um ao outro.<br>A conversa fica aberta por 30 minutos.</p>
     <div class="match-pair"><div class="ph">${mine ? `<img src="${esc(mine)}" alt="Você">` : icon('user', 'lg')}</div><div class="ph">${person.photo ? `<img src="${esc(person.photo)}" alt="${esc(person.name)}">` : icon('user', 'lg')}</div>${iconFill('heart', 'heart')}</div>
@@ -602,7 +602,7 @@ async function renderCredits() {
 async function renderDrinks() {
   const [received, mine] = await Promise.all([rpc('drink.received'), rpc('drink.mine')]);
   const status = s => s === 'delivered' ? '<span class="chip green">Entregue</span>' : s === 'pending' ? '<span class="chip yellow">A caminho</span>' : '<span class="chip red">Não encontrado</span>';
-  shell(pageHead('Gentilezas da noite', 'Bebidas', 'Recebeu uma bebida? Você decide se quer curtir quem mandou. O pagamento e a entrega ficam com o bar.') +
+  shell(`<div class="photo-banner"><img src="img/drinks.webp" alt="">${pageHead('Gentilezas da noite', 'Bebidas', 'Recebeu uma bebida? Você decide se quer curtir quem mandou. O pagamento e a entrega ficam com o bar.')}</div>` +
     `<div class="section"><h2>Você recebeu</h2><div class="list">${received.map(x => `<div class="item" style="flex-wrap:wrap"><span class="item-ic" style="color:var(--violet);background:#a855f71a">${icon('glass')}</span><span class="grow"><b>${esc(x.productName)}</b><small>${esc(x.fromName)} enviou · ${fmtTime(x.createdAt)}</small></span>
       <div class="btn-row" style="width:100%"><button class="btn sm" data-drink-response="${esc(x.orderId)}" data-response="like">${iconFill('heart', 'sm')} Curtir</button><button class="btn ghost sm" data-drink-response="${esc(x.orderId)}" data-response="dismiss">Dispensar</button></div></div>`).join('') || empty('glass', 'Nada por enquanto', 'Quando alguém te pagar uma bebida, ela aparece aqui.')}</div></div>
     <div class="section"><h2>Você enviou</h2><div class="list">${mine.map(x => `<div class="item"><span class="item-ic">${icon('glass')}</span><span class="grow"><b>${esc(x.productName)}</b><small>${fmtDate(x.createdAt)}</small></span>${status(x.status)}</div>`).join('') || '<p class="tiny" style="padding:0 4px">Você ainda não enviou bebidas.</p>'}</div></div>`);
