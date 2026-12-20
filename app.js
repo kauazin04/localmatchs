@@ -32,7 +32,7 @@ let activeGroup = null, currentGroup = null, groupInvite = null, groupChat = nul
 let chatTimer = null, chatTick = null, notificationTimer = null, waiterTimer = null, venueStatusTimer = null, slideTimer = null;
 let chatPollLock = false, notificationPollLock = false, unread = 0, lastNoticeId = null;
 let waiterToken = boot.waiterToken || '';
-let adminFin = null;
+let adminFin = null, adminTickets = [];
 let installPrompt = null;
 
 /* =========================================================================
@@ -121,9 +121,9 @@ function toast(msg, error = false) {
  * API: google.script.run (dentro do Apps Script) ou fetch (PWA hospedado)
  * ========================================================================= */
 /* Leituras que não mudam nada no servidor. Qualquer outra ação, quando dá certo, invalida o cache. */
-const READS = new Set(['app.home', 'checkin.mine', 'discover.list', 'venue.list', 'venue.public', 'venue.mine', 'venue.qr', 'social.matches', 'chat.messages', 'group.mine', 'group.get', 'group.discover', 'group.messages', 'group.matchFriends', 'auth.me', 'billing.credits', 'notification.list', 'drink.sendable', 'drink.sender', 'waiter.orders', 'waiter.publicOrders', 'menu.owner', 'admin.overview', 'admin.venues', 'admin.reports', 'admin.users', 'admin.finance']);
+const READS = new Set(['app.home', 'checkin.mine', 'discover.list', 'venue.list', 'venue.public', 'venue.mine', 'venue.qr', 'social.matches', 'chat.messages', 'group.mine', 'group.get', 'group.discover', 'group.messages', 'group.matchFriends', 'auth.me', 'billing.credits', 'notification.list', 'drink.sendable', 'drink.sender', 'waiter.orders', 'waiter.publicOrders', 'menu.owner', 'admin.overview', 'admin.venues', 'admin.reports', 'admin.users', 'admin.finance', 'admin.support', 'admin.reportContext', 'support.mine', 'drink.mine']);
 /* O que cada tipo de ação pode ter mudado (além do próprio domínio). */
-const TOUCHES = { social: ['chat', 'notification'], drink: ['social', 'notification', 'chat'], checkin: ['venue', 'auth', 'discover'], menu: ['venue', 'drink'], waiter: ['venue', 'admin'], profile: ['auth'], billing: ['auth'], review: ['venue'], group: ['notification', 'venue'], venue: ['menu', 'admin', 'drink'], admin: ['venue'], chat: ['social'], notification: ['drink'] };
+const TOUCHES = { social: ['chat', 'notification'], drink: ['social', 'notification', 'chat'], checkin: ['venue', 'auth', 'discover'], menu: ['venue', 'drink'], waiter: ['venue', 'admin'], profile: ['auth'], billing: ['auth'], review: ['venue'], group: ['notification', 'venue'], venue: ['menu', 'admin', 'drink'], admin: ['venue', 'notification', 'support'], support: ['admin', 'notification'], chat: ['social'], notification: ['drink'] };
 const viewCache = new Map();
 function invalidate(action) {
   const dom = action.split('.')[0], hit = new Set([dom, ...(TOUCHES[dom] || [])]);
@@ -318,10 +318,10 @@ function shell(body, opts = {}) {
   const active = TAB_OF[view] || view;
   const client = uiRole() !== 'owner' && uiRole() !== 'admin';
   const header = client
-    ? `<header class="topbar"><button class="icon-btn" data-view="notifications" aria-label="Avisos">${icon('bell')}${unread ? '<span class="dot-badge"></span>' : ''}</button><div class="mid">${iconFill('flame')}</div><button class="icon-btn" data-view="profile" aria-label="Preferências">${icon('sliders')}</button></header>`
+    ? `<header class="topbar"><button class="icon-btn" data-view="notifications" aria-label="Avisos">${icon('bell')}${unread ? '<span class="dot-badge"></span>' : ''}</button><div class="mid">${iconFill('flame')}</div><div class="top-right"><button class="icon-btn sup-top" data-sup-open aria-label="Ajuda e suporte">${icon('chat')}</button><button class="icon-btn" data-view="profile" aria-label="Preferências">${icon('sliders')}</button></div></header>`
     : `<header class="topbar" style="grid-template-columns:1fr 44px"><div class="mid" style="justify-content:flex-start;padding-left:8px">${iconFill('flame')}${WORDMARK('sm')}</div><button class="icon-btn" data-action="logout" aria-label="Sair">${icon('logout')}</button></header>`;
   const tabbar = `<nav class="tabbar" aria-label="Navegação principal">${tabs().map(([v, l, i]) => `<button data-view="${v}" class="${active === v ? 'on' : ''}" aria-current="${active === v ? 'page' : 'false'}">${icon(i)}<span>${l}</span>${v === 'notifications' && unread ? '<span class="dot-badge"></span>' : ''}</button>`).join('')}</nav>`;
-  app.innerHTML = `<div class="shell ${opts.wide || !client ? 'wide' : ''}">${header}<main class="page">${body}</main></div>${tabbar}`;
+  app.innerHTML = `<div class="shell ${opts.wide || !client ? 'wide' : ''}">${header}<main class="page">${body}</main></div>${tabbar}${supportFab()}`;
   if (!opts.skeleton) paintedSeq = navSeq;
   window.scrollTo(0, 0);
 }
@@ -839,7 +839,7 @@ function maybeDrinkPopup(list) {
 async function renderNotifications() {
   const ns = await vrpc('notification.list');
   unread = ns.filter(n => !n.read).length;
-  const ic = t => ({ match: 'heart', message: 'chat', drink: 'glass', drink_sent: 'glass', drink_status: 'glass', super_match: 'star', credits: 'star', venue_status: 'store', admin_alert: 'shield', group: 'users', group_vote: 'users', group_match: 'users', group_invite: 'users' }[t] || 'bell');
+  const ic = t => ({ match: 'heart', message: 'chat', drink: 'glass', drink_sent: 'glass', drink_status: 'glass', super_match: 'star', credits: 'star', venue_status: 'store', admin_alert: 'shield', support_reply: 'chat', moderation_warning: 'flag', moderation_suspended: 'ban', report_result: 'shield', group: 'users', group_vote: 'users', group_match: 'users', group_invite: 'users' }[t] || 'bell');
   const extra = n => n.type === 'drink' && n.canRespond ? `<button class="btn sm" style="margin-top:10px" data-drink-profile="${esc(n.data.orderId)}">${icon('user', 'sm')} Ver perfil de ${esc(n.data.fromName || 'quem enviou')}</button>`
     : n.type === 'drink' && n.response ? `<span class="chip ${n.response === 'liked' ? 'red' : ''}" style="margin-top:8px">${n.response === 'liked' ? 'Você curtiu de volta' : 'Dispensada'}</span>`
     : n.type === 'group_invite' && !n.read && n.data.invite ? `<button class="btn sm" style="margin-top:10px" data-join-invite="${esc(n.data.invite)}" data-notice="${esc(n.id)}">${icon('users', 'sm')} Entrar no grupo</button>`
@@ -863,6 +863,12 @@ async function renderBar() {
   if (!v) {
     shell(pageHead('Para estabelecimentos', 'Traga seu bar pro <em>LOCALMATCH’S</em>', 'Depois da aprovação você recebe QR Code de check-in, cardápio, painel de pedidos e acesso para o garçom.') +
       `<div class="card"><form class="form" data-form="apply-venue">${venueFields()}<button class="btn">Enviar para aprovação</button></form></div>`);
+    return;
+  }
+  if (v.status === 'hidden') {
+    shell(`<div class="card glow hero-card"><div class="pin-pulse">${icon('ban')}</div><div class="eyebrow">Estabelecimento</div><h1 class="title" style="margin-top:6px">${esc(v.name)}</h1>
+      <div class="chips" style="justify-content:center;margin:12px 0"><span class="chip red">Oculto pela equipe</span></div>
+      <p class="muted">Seu bar está oculto no app por enquanto e não aparece para os clientes. Fale com o suporte (botão Ajuda) para entender o motivo.</p></div>`, { wide: true });
     return;
   }
   if (v.status !== 'approved') {
@@ -924,21 +930,68 @@ async function renderWaiter() {
   shell(pageHead('Fila de pedidos', 'Pedidos do <em>bar</em>', 'Atualiza sozinho a cada 10 segundos.') + `<div class="list">${orders.map(o => orderCard(o, 'data-owner-order')).join('') || empty('glass', 'Tudo entregue', 'Não há pedidos pendentes agora.')}</div>`, { wide: true });
   startWaiterPolling();
 }
+const SUP_ST = { open: ['aberto', 'yellow'], answered: ['respondido', 'green'], closed: ['encerrado', ''] };
+function adminTicketHtml(t) {
+  const st = SUP_ST[t.status] || [t.status, ''], R = c => money((c || 0) / 100), r = t.ref;
+  const ref = !r ? '' : r.kind === 'order' ? `<div class="tiny" style="margin-top:6px">${icon('glass', 'xs')} Pedido: ${esc(r.product)} · ${esc(r.venue)} · ${R(r.totalCents)} · ${{ pix: 'Pix', card: 'Cartão', caixa: 'Caixa' }[r.method] || esc(r.method)}${r.paid ? ' · pago' : ''} · ${{ pending: 'a entregar', delivered: 'entregue', not_found: 'não encontrado' }[r.status] || esc(r.status)} · ${fmtDate(r.createdAt)}</div>`
+    : r.kind === 'venue' ? `<div class="tiny" style="margin-top:6px">${icon('store', 'xs')} Bar: ${esc(r.name)} (${esc(r.city || '')}) · ${r.status === 'hidden' ? 'oculto' : esc(r.status)}</div>`
+    : `<div class="tiny" style="margin-top:6px">${icon('user', 'xs')} Pessoa: ${esc(r.name)} · ${esc(r.status)} · ${r.warnings} aviso(s)</div>`;
+  const acts = t.status === 'closed' ? '' : `<div class="btn-row" style="margin-top:10px"><button class="btn sm" data-sup-reply="${esc(t.id)}">${icon('chat', 'sm')} Responder</button>${r && r.kind === 'venue' && r.status === 'approved' ? `<button class="btn danger sm" data-admin-venue="${esc(r.id)}" data-status="hidden" data-name="${esc(r.name)}">${icon('eye', 'sm')} Ocultar bar</button>` : ''}${r && r.kind === 'user' && r.status === 'active' ? `<button class="btn danger sm" data-admin-user="${esc(r.id)}" data-status="suspended">Suspender conta</button>` : ''}<button class="btn ghost sm" data-sup-close-ticket="${esc(t.id)}">Encerrar</button></div>`;
+  return `<div class="item" style="display:block"><div class="row between" style="gap:8px;flex-wrap:wrap"><span class="chips"><span class="chip ${t.priority === 'high' ? 'red' : ''}">${esc(t.categoryLabel)}</span><span class="chip ${st[1]}">${st[0]}</span></span><span class="tiny">#${esc(String(t.id).slice(0, 6).toUpperCase())} · ${fmtDate(t.createdAt)}</span></div>
+    <b style="display:block;margin-top:8px">${esc(t.summary)}</b><small class="tiny" style="display:block">${esc(t.user.name)}${t.user.email ? ' · ' + esc(t.user.email) : ''}${t.user.role === 'owner' ? ' · dono de bar' : ''}</small>
+    ${t.details ? `<p style="white-space:pre-wrap;margin-top:6px;font-size:14px">${esc(t.details)}</p>` : ''}${ref}
+    ${t.reply ? `<div class="sup-reply-box"><b>Nossa resposta</b> · ${fmtDate(t.repliedAt)}<br>${esc(t.reply)}</div>` : ''}${acts}</div>`;
+}
+function adminSupportCard(tickets) {
+  const open = tickets.filter(t => t.status !== 'closed'), closed = tickets.filter(t => t.status === 'closed');
+  return `<div class="card" style="margin-top:14px"><h3>${icon('chat', 'sm')} Suporte</h3><p class="tiny" style="margin:4px 0 10px">O assistente automático responde as dúvidas comuns. Aqui só chegam financeiro, denúncias, contestação de aviso e parceria. Prazo de resposta: até 24 horas.</p>
+    <div class="list">${open.map(adminTicketHtml).join('') || '<p class="tiny">Nenhum chamado aberto.</p>'}</div>
+    ${closed.length ? `<details style="margin-top:10px"><summary class="tiny" style="cursor:pointer">Encerrados (${closed.length})</summary><div class="list" style="margin-top:8px">${closed.slice(0, 50).map(adminTicketHtml).join('')}</div></details>` : ''}</div>`;
+}
+const SUP_TEMPLATES = {
+  finance: ['Analisamos seu pedido e o estorno foi aprovado. O valor volta em até 48 horas.', 'Conferimos com o bar e a bebida consta como entregue. Se precisar, responda aqui com mais detalhes.'],
+  person_report: ['Recebemos sua denúncia e já tomamos as medidas necessárias. Obrigado por avisar.'],
+  venue_report: ['Recebemos sua denúncia e já estamos conversando com o bar. Obrigado por avisar.'],
+  appeal: ['Revisamos o caso e o aviso foi mantido.', 'Revisamos o caso e o aviso foi retirado. Desculpe o transtorno.'],
+  partner: ['Obrigado pelo contato! Vamos te chamar no WhatsApp para combinar.']
+};
+function openSupportReply(id) {
+  const t = adminTickets.find(x => x.id === id); if (!t) return;
+  sheet(`<h2>Responder chamado</h2><p class="lead">${esc(t.summary)} · ${esc(t.user.name)}</p>
+    <div class="chips" style="margin-bottom:10px;flex-wrap:wrap">${(SUP_TEMPLATES[t.category] || []).map(x => `<button type="button" class="chip" data-sup-template="${esc(x)}" style="white-space:normal;text-align:left">${esc(x)}</button>`).join('')}</div>
+    <form class="form" data-form="sup-reply"><input type="hidden" name="ticketId" value="${esc(t.id)}"><div class="field"><label>Resposta (a pessoa recebe em Avisos)</label><textarea name="reply" maxlength="1500" required>${esc(t.reply || '')}</textarea></div>
+    <label class="check"><input type="checkbox" name="close" checked> Encerrar o chamado depois de responder</label><button class="btn">Enviar resposta</button></form>`);
+}
+async function openReportReview(id) {
+  const c = await rpc('admin.reportContext', { reportId: id });
+  const t = c.target, who = m => m.from === 'target' ? esc(firstName(t.name)) : m.from === 'reporter' ? esc(firstName(c.reporter.name)) : '?';
+  sheet(`<h2>Analisar denúncia</h2><p class="lead">${esc(c.report.reason)}${c.venue ? ' · ' + esc(c.venue) : ''} · ${fmtDate(c.report.createdAt)}</p>
+    <div class="card" style="margin-bottom:10px"><div class="tiny">Denunciado</div><b>${esc(t.name)}</b> <span class="tiny">${esc(t.email)}</span>
+      <div class="chips" style="margin-top:8px;flex-wrap:wrap"><span class="chip ${t.status === 'active' ? 'green' : 'red'}">${esc(t.status === 'active' ? 'ativa' : t.status)}</span><span class="chip ${t.warnings ? 'red' : ''}">${t.warnings} aviso(s)</span><span class="chip">${t.reportsTotal} denúncia(s) · ${t.reportsConfirmed} confirmada(s)</span></div>
+      <div class="tiny" style="margin-top:10px">Quem denunciou: ${esc(c.reporter.name)}${c.blocked ? ' · já bloqueou a pessoa' : ''}</div>
+      <p style="white-space:pre-wrap;margin-top:6px;font-size:14px">${esc(c.report.details || 'Sem detalhes.')}</p></div>
+    <h3 style="margin:6px 0">Conversa entre os dois</h3>
+    <div class="mod-chat">${c.messages.map(m => `<div class="mod-msg ${m.from}"><b>${who(m)}</b> <time>${fmtTime(m.createdAt)}</time><br>${esc(m.text)}</div>`).join('') || `<p class="tiny">${c.hadMatch ? 'Deram match, mas não trocaram mensagens.' : 'Os dois não deram match: não há conversa no app.'}</p>`}</div>
+    <div class="field" style="margin-top:12px"><label>Mensagem da equipe para a pessoa (opcional)</label><textarea id="mod-note" maxlength="500" placeholder="Ex.: insistir depois de um não é assédio."></textarea></div>
+    <div class="stack"><button class="btn" data-report-act="warn" data-id="${esc(id)}">${icon('flag', 'sm')} Confirmar e avisar a pessoa</button><button class="btn danger" data-report-act="suspend" data-id="${esc(id)}">${icon('ban', 'sm')} Confirmar e suspender a conta</button><button class="btn ghost" data-report-act="dismiss" data-id="${esc(id)}">Descartar (sem violação)</button></div>
+    <p class="tiny" style="margin-top:10px">Quem denunciou recebe o resultado em Avisos. A pessoa denunciada recebe o aviso ou a suspensão com o motivo.</p>`);
+}
 async function renderAdmin() {
   if (me.role !== 'admin') { toast('Acesso administrativo restrito.', true); view = 'home'; return renderHome(); }
-  const [ov, venues, reports, users, fin] = await Promise.all([vrpc('admin.overview'), vrpc('admin.venues'), vrpc('admin.reports'), vrpc('admin.users'), vrpc('admin.finance')]);
-  adminFin = fin;
+  const [ov, venues, reports, users, fin, tickets] = await Promise.all([vrpc('admin.overview'), vrpc('admin.venues'), vrpc('admin.reports'), vrpc('admin.users'), vrpc('admin.finance'), vrpc('admin.support').catch(() => [])]);
+  adminFin = fin; adminTickets = tickets;
   const R = c => money((c || 0) / 100), PAY = { pix: 'Pix', card: 'Cartão', caixa: 'Caixa' }, ST = { pending: 'a entregar', delivered: 'entregue', not_found: 'não achou' };
-  const st = s => s === 'approved' ? '<span class="chip green">aprovado</span>' : s === 'pending' ? '<span class="chip yellow">em análise</span>' : s === 'rejected' ? '<span class="chip red">rejeitado</span>' : `<span class="chip">${esc(s)}</span>`;
+  const st = s => s === 'approved' ? '<span class="chip green">aprovado</span>' : s === 'pending' ? '<span class="chip yellow">em análise</span>' : s === 'rejected' ? '<span class="chip red">rejeitado</span>' : s === 'hidden' ? '<span class="chip red">oculto</span>' : `<span class="chip">${esc(s)}</span>`;
   shell(pageHead('Controle da plataforma', 'Administração') +
-    `<div class="stats"><div class="stat"><b>${ov.users}</b><span>Contas</span></div><div class="stat"><b>${ov.activeUsers}</b><span>Ativas</span></div><div class="stat hot"><b>${ov.pendingVenues}</b><span>Bares em análise</span></div><div class="stat hot"><b>${ov.reports}</b><span>Denúncias abertas</span></div></div>
-    <div class="card" style="margin-top:14px"><div class="row between"><h3>${icon('chart', 'sm')} Financeiro · margem de ${fin.feePct}%</h3><button class="btn ghost sm" data-action="finance-csv">${icon('download', 'sm')} Baixar planilha</button></div>
+    `<div class="stats"><div class="stat"><b>${ov.users}</b><span>Contas</span></div><div class="stat"><b>${ov.activeUsers}</b><span>Ativas</span></div><div class="stat hot"><b>${ov.pendingVenues}</b><span>Bares em análise</span></div><div class="stat hot"><b>${ov.reports}</b><span>Denúncias abertas</span></div><div class="stat hot"><b>${ov.support || 0}</b><span>Chamados abertos</span></div></div>
+    ${adminSupportCard(tickets)}
+    <div class="card"><div class="row between"><h3>${icon('chart', 'sm')} Financeiro · margem de ${fin.feePct}%</h3><button class="btn ghost sm" data-action="finance-csv">${icon('download', 'sm')} Baixar planilha</button></div>
       <p class="tiny" style="margin:4px 0 12px">Só a administração vê esta parte. O cliente vê o preço final e o bar vê o preço dele. ${fin.onlinePay ? 'Pix e cartão ativos.' : 'Pix e cartão desligados: falta configurar o Mercado Pago.'}</p>
       <div class="stats"><div class="stat"><b>${fin.totals.delivered}</b><span>Bebidas entregues</span></div><div class="stat"><b>${R(fin.totals.salesCents)}</b><span>Vendido pelo app</span></div><div class="stat hot"><b>${R(fin.totals.feeCents)}</b><span>Nossa parte</span></div><div class="stat"><b>${R(fin.totals.refundCents)}</b><span>A devolver a clientes</span></div></div>
       <div class="table-wrap" style="margin-top:12px"><table class="table"><thead><tr><th>Bar</th><th>Entregues</th><th>Nossa parte</th><th>Pago no app: repassar ao bar</th><th>No caixa: o bar nos deve</th><th>Saldo</th></tr></thead><tbody>${fin.venues.map(v => `<tr><td>${esc(v.name)}</td><td>${v.delivered}</td><td>${R(v.feeCents)}</td><td>${R(v.appBarCents)}</td><td>${R(v.counterFeeCents)}</td><td><b style="color:${v.balanceCents >= 0 ? 'var(--green)' : 'var(--red)'}">${v.balanceCents >= 0 ? 'Bar nos paga ' : 'Pagamos ao bar '}${R(Math.abs(v.balanceCents))}</b></td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nenhuma bebida entregue ainda.</td></tr>'}</tbody></table></div>
       <details style="margin-top:12px"><summary class="tiny" style="cursor:pointer">Últimos pedidos (${fin.orders.length})</summary><div class="table-wrap" style="margin-top:8px"><table class="table"><thead><tr><th>Data</th><th>Bar</th><th>Bebida</th><th>Preço do bar</th><th>Nossa parte</th><th>Cliente pagou</th><th>Pagamento</th><th>Status</th></tr></thead><tbody>${fin.orders.slice(0, 100).map(o => `<tr><td>${fmtDate(o.createdAt)}</td><td>${esc(o.venue)}</td><td>${esc(o.product)}</td><td>${R(o.barCents)}</td><td>${R(o.feeCents)}</td><td>${R(o.totalCents)}</td><td>${PAY[o.method] || esc(o.method)}${o.method !== 'caixa' ? (o.paid ? ' · pago' : ' · pendente') : ''}</td><td>${ST[o.status] || esc(o.status)}</td></tr>`).join('')}</tbody></table></div></details></div>
-    <div class="card"><h3>Estabelecimentos</h3><div class="table-wrap"><table class="table"><thead><tr><th>Bar</th><th>Local</th><th>Status</th><th></th></tr></thead><tbody>${venues.map(v => `<tr><td>${esc(v.name)}</td><td>${esc(v.city)} - ${esc(v.state)}</td><td>${st(v.status)}</td><td style="white-space:nowrap">${v.status === 'pending' ? `<button class="btn sm" data-admin-venue="${esc(v.id)}" data-status="approved">Aprovar</button><button class="btn danger sm" data-admin-venue="${esc(v.id)}" data-status="rejected">Rejeitar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nenhum cadastro.</td></tr>'}</tbody></table></div></div>
-    <div class="card"><h3>Denúncias</h3><div class="list" style="margin-top:8px">${reports.map(r => `<div class="item" style="flex-wrap:wrap"><span class="item-ic">${icon('flag')}</span><span class="grow"><b>${esc(r.reason)}</b><small style="white-space:normal">${esc(r.details || 'Sem detalhes')} · ${fmtDate(r.createdAt)}</small></span>${r.status === 'open' ? `<div class="btn-row"><button class="btn sm" data-admin-report="${esc(r.id)}" data-status="resolved">Resolver</button><button class="btn ghost sm" data-admin-report="${esc(r.id)}" data-status="dismissed">Descartar</button></div>` : `<span class="chip">${esc(r.status)}</span>`}</div>`).join('') || '<p class="tiny">Nenhuma denúncia.</p>'}</div></div>
+    <div class="card"><h3>Estabelecimentos</h3><div class="table-wrap"><table class="table"><thead><tr><th>Bar</th><th>Local</th><th>Status</th><th></th></tr></thead><tbody>${venues.map(v => `<tr><td>${esc(v.name)}</td><td>${esc(v.city)} - ${esc(v.state)}</td><td>${st(v.status)}</td><td style="white-space:nowrap">${v.status === 'pending' ? `<button class="btn sm" data-admin-venue="${esc(v.id)}" data-status="approved">Aprovar</button><button class="btn danger sm" data-admin-venue="${esc(v.id)}" data-status="rejected">Rejeitar</button>` : v.status === 'approved' ? `<button class="btn danger sm" data-admin-venue="${esc(v.id)}" data-status="hidden" data-name="${esc(v.name)}">${icon('eye', 'sm')} Ocultar</button>` : v.status === 'hidden' ? `<button class="btn sm" data-admin-venue="${esc(v.id)}" data-status="approved">${icon('refresh', 'sm')} Restaurar</button>` : v.status === 'rejected' ? `<button class="btn ghost sm" data-admin-venue="${esc(v.id)}" data-status="approved">Aprovar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nenhum cadastro.</td></tr>'}</tbody></table></div></div>
+    <div class="card"><h3>Denúncias</h3><div class="list" style="margin-top:8px">${reports.map(r => `<div class="item" style="flex-wrap:wrap"><span class="item-ic">${icon('flag')}</span><span class="grow"><b>${esc(r.reason)} · ${esc(r.targetName || 'conta')}</b><small style="white-space:normal">Denunciado por ${esc(firstName(r.reporterName) || 'alguém')} · ${esc(r.details || 'Sem detalhes')} · ${fmtDate(r.createdAt)}</small></span>${r.status === 'open' ? `<button class="btn sm" data-report-open="${esc(r.id)}">${icon('eye', 'sm')} Analisar</button>` : `<span class="chip ${r.status === 'resolved' ? 'red' : ''}">${{ warn: 'avisado', suspend: 'suspenso', dismiss: 'descartada' }[r.action] || esc(r.status)}</span>`}</div>`).join('') || '<p class="tiny">Nenhuma denúncia.</p>'}</div></div>
     <div class="card"><h3>Contas</h3><div class="table-wrap"><table class="table"><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Status</th><th></th></tr></thead><tbody>${users.map(u => `<tr><td>${esc(u.name)}</td><td class="break">${esc(u.email)}</td><td>${esc(u.role)}</td><td>${esc(u.status)}</td><td>${u.role !== 'admin' && u.status !== 'deleted' ? `<button class="btn ${u.status === 'active' ? 'danger' : 'ghost'} sm" data-admin-user="${esc(u.id)}" data-status="${u.status === 'active' ? 'suspended' : 'active'}">${u.status === 'active' ? 'Suspender' : 'Reativar'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`, { wide: true });
 }
 
@@ -1052,13 +1105,13 @@ function warmTabs() {
     if (!me) return;
     const r = uiRole();
     const list = r === 'owner' ? ['waiter.orders', 'notification.list', 'auth.me', 'venue.mine']
-      : r === 'admin' ? ['venue.mine', 'notification.list', 'auth.me', 'admin.overview', 'admin.venues', 'admin.reports', 'admin.users', 'admin.finance', 'checkin.mine', 'venue.list']
+      : r === 'admin' ? ['venue.mine', 'notification.list', 'auth.me', 'admin.overview', 'admin.support', 'admin.venues', 'admin.reports', 'admin.users', 'admin.finance', 'checkin.mine', 'venue.list']
       : ['venue.list', 'social.matches', 'auth.me', 'notification.list'].concat(checkin ? ['drink.sendable'] : []);
     list.forEach(a => warm(a));
   }, 700);
 }
 function forceLogout(msg) {
-  token = ''; me = null; pre = null; localStorage.removeItem('lm_mode'); unread = 0; lastNoticeId = null; checkin = null; discovery = []; swiped.clear(); viewCache.clear(); activeMatch = null; localStorage.removeItem('lm_token'); clearTimers(); authMode = 'login'; authRender(); if (msg) toast(msg, true);
+  token = ''; me = null; pre = null; localStorage.removeItem('lm_mode'); unread = 0; lastNoticeId = null; checkin = null; discovery = []; swiped.clear(); viewCache.clear(); supReset(); activeMatch = null; localStorage.removeItem('lm_token'); clearTimers(); authMode = 'login'; authRender(); if (msg) toast(msg, true);
 }
 function fatal(msg) {
   paintedSeq = navSeq; app.innerHTML = `<div class="scene"><div class="lights" style="opacity:.5"></div><div class="onb" style="justify-content:center;text-align:center">${LOGO}<h1 class="title" style="margin:18px 0 8px">Ops, algo deu errado</h1><p class="lead">${esc(msg)}</p><div class="stack" style="margin-top:24px"><button class="btn" data-action="reload">Tentar novamente</button></div></div></div>`;
@@ -1163,7 +1216,18 @@ app.addEventListener('click', async e => {
     if (b.dataset.copy) { try { await navigator.clipboard.writeText(b.dataset.copy); toast('Link copiado.'); } catch (err) { toast('Não foi possível copiar. Selecione o link e copie manualmente.', true); } return; }
     if (b.dataset.waiterOrder) return withBusy(b, async () => { await rpc('waiter.publicUpdate', { waiterToken, orderId: b.dataset.waiterOrder, status: b.dataset.status }); toast('Pedido atualizado.'); return renderWaiter(); });
     if (b.dataset.ownerOrder) return withBusy(b, async () => { await rpc('waiter.update', { orderId: b.dataset.ownerOrder, status: b.dataset.status }); toast('Pedido atualizado.'); return renderWaiter(); });
-    if (b.dataset.adminVenue) return withBusy(b, async () => { await rpc('admin.venueReview', { venueId: b.dataset.adminVenue, status: b.dataset.status }); toast('Cadastro atualizado.'); return renderAdmin(); });
+    if (b.dataset.adminVenue) {
+      if (b.dataset.status === 'hidden' && !(await ask('Ocultar ' + (b.dataset.name || 'este bar') + '?', 'O bar some do app para os clientes e os check-ins abertos lá são encerrados. Nada é apagado: dá para restaurar depois.', 'Ocultar', true))) return;
+      return withBusy(b, async () => { await rpc('admin.venueReview', { venueId: b.dataset.adminVenue, status: b.dataset.status }); toast(b.dataset.status === 'hidden' ? 'Bar ocultado.' : 'Cadastro atualizado.'); return renderAdmin(); });
+    }
+    if (b.dataset.reportOpen) return withBusy(b, () => openReportReview(b.dataset.reportOpen));
+    if (b.dataset.reportAct) {
+      const act = b.dataset.reportAct, note = ($('#mod-note') || {}).value || '';
+      return withBusy(b, async () => { await rpc('admin.reportAction', { reportId: b.dataset.id, action: act, note }); closeSheet(); toast({ warn: 'Aviso enviado à pessoa.', suspend: 'Conta suspensa.', dismiss: 'Denúncia descartada.' }[act]); return renderAdmin(); });
+    }
+    if (b.dataset.supReply) return openSupportReply(b.dataset.supReply);
+    if (b.dataset.supTemplate) { const ta = $('#lm-sheet textarea[name=reply]'); if (ta) { ta.value = b.dataset.supTemplate; ta.focus(); } return; }
+    if (b.dataset.supCloseTicket) return withBusy(b, async () => { await rpc('admin.supportReply', { ticketId: b.dataset.supCloseTicket, close: true }); toast('Chamado encerrado.'); return renderAdmin(); });
     if (b.dataset.adminReport) return withBusy(b, async () => { await rpc('admin.reportReview', { reportId: b.dataset.adminReport, status: b.dataset.status }); toast('Denúncia atualizada.'); return renderAdmin(); });
     if (b.dataset.adminUser) return withBusy(b, async () => { await rpc('admin.userStatus', { userId: b.dataset.adminUser, status: b.dataset.status }); toast('Conta atualizada.'); return renderAdmin(); });
     if (b.dataset.editProduct) {
@@ -1202,6 +1266,7 @@ app.addEventListener('submit', async e => {
       }
       case 'review': await rpc('review.save', b); toast('Avaliação enviada.'); return renderVenue();
       case 'report': await rpc('social.report', b); closeSheet(); return toast('Denúncia enviada para análise.');
+      case 'sup-reply': await rpc('admin.supportReply', { ticketId: b.ticketId, reply: b.reply, close: f.close.checked }); closeSheet(); toast('Resposta enviada.'); return renderAdmin();
       case 'send-drink': { const r = await rpc('drink.send', b); if (r.payUrl) { toast('Abrindo o pagamento…'); location.href = r.payUrl; return; } swiped.add(b.toId); closeSheet(); toast(`Bebida enviada! Pague ${money(r.totalCents / 100)} no caixa.`); discoverIndex++; return renderDeck(); }
       case 'night-photo': {
         if (!f.photo.files[0]) throw new Error('Selecione uma imagem.');
@@ -1277,4 +1342,242 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instal
 window.addEventListener('appinstalled', () => { installPrompt = null; toast('LOCALMATCH’S instalado!'); });
 
 init();
+/* =========================================================================
+ * Suporte: assistente automático no canto da tela.
+ * Responde sozinho as dúvidas comuns (respostas prontas + palavras-chave) e só abre
+ * chamado para a equipe no que é importante: financeiro, denúncia de pessoa, denúncia
+ * de bar, contestação de aviso e parceria. A equipe responde em até 24 horas.
+ * ========================================================================= */
+const SUP = { log: [], opts: [], input: null, placeholder: '', started: false, busy: false };
+const supNorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const supText = s => esc(s).replace(/\n/g, '<br>');
+function supportFab() {
+  if (!me || uiRole() === 'admin') return '';
+  return `<button class="sup-fab" data-sup-open aria-label="Ajuda e suporte">${icon('chat')}<span>Ajuda</span></button>`;
+}
+function supPanel() { return $('#lm-support'); }
+function supOpen() {
+  if (!me) return;
+  let p = supPanel();
+  if (!p) {
+    p = document.createElement('div');
+    p.id = 'lm-support'; p.className = 'sup';
+    p.innerHTML = `<div class="sup-card" role="dialog" aria-modal="true" aria-label="Suporte LOCALMATCH’S">
+      <header class="sup-head"><span class="sup-av">${iconFill('flame')}</span><span class="grow"><b>Suporte LOCALMATCH’S</b><small>Assistente automático · a equipe responde em até 24h</small></span><button class="icon-btn" data-sup-close aria-label="Fechar">${icon('x')}</button></header>
+      <div class="sup-log" id="sup-log" aria-live="polite"></div>
+      <div class="sup-opts" id="sup-opts"></div>
+      <form class="sup-input" id="sup-form" autocomplete="off"><input name="q" maxlength="600" placeholder="Escreva sua dúvida…" aria-label="Mensagem para o suporte"><button class="icon-btn" aria-label="Enviar">${icon('send')}</button></form>
+    </div>`;
+    p.addEventListener('click', e => { if (e.target === p || e.target.closest('[data-sup-close]')) supClose(); });
+    p.querySelector('#sup-form').addEventListener('submit', e => { e.preventDefault(); const i = e.target.q, t = i.value.trim(); if (!t || SUP.busy) return; i.value = ''; supUser(t); });
+    p.querySelector('#sup-opts').addEventListener('click', e => { const b = e.target.closest('[data-opt]'); if (!b || SUP.busy) return; const o = SUP.opts[Number(b.dataset.opt)]; if (!o) return; supUser(o.label, true); o.go(); });
+    document.body.appendChild(p);
+  }
+  p.hidden = false; document.body.classList.add('sup-on');
+  if (!SUP.started) { SUP.started = true; supMenu(true); } else supPaint();
+  setTimeout(() => p.querySelector('input')?.focus({ preventScroll: true }), 50);
+}
+function supClose() { const p = supPanel(); if (p) p.hidden = true; document.body.classList.remove('sup-on'); }
+function supReset() { SUP.log = []; SUP.opts = []; SUP.input = null; SUP.started = false; supPanel()?.remove(); document.body.classList.remove('sup-on'); }
+function supPaint() {
+  const log = $('#sup-log'), op = $('#sup-opts'), f = $('#sup-form');
+  if (!log) return;
+  log.innerHTML = SUP.log.map(m => `<div class="sup-msg ${m.me ? 'me' : 'bot'}">${m.html}</div>`).join('') + (SUP.busy ? '<div class="sup-msg bot typing"><i></i><i></i><i></i></div>' : '');
+  op.innerHTML = SUP.busy ? '' : SUP.opts.map((o, i) => `<button class="sup-opt ${o.main ? 'main' : ''}" data-opt="${i}">${esc(o.label)}</button>`).join('');
+  f.q.placeholder = SUP.input ? (SUP.placeholder || 'Escreva aqui…') : 'Escreva sua dúvida…';
+  log.scrollTop = log.scrollHeight;
+}
+function supUser(text, fromOption) {
+  SUP.log.push({ me: true, html: supText(text) });
+  const handler = !fromOption && SUP.input;
+  SUP.opts = []; if (fromOption) SUP.input = null;
+  supPaint();
+  if (fromOption) return;
+  SUP.input = null;
+  if (handler) handler(text); else supRoute(text);
+}
+/* fala do assistente: mostra "digitando" rapidinho para parecer conversa */
+function supSay(lines, opts = [], input = null, placeholder = '') {
+  SUP.busy = true; SUP.opts = []; supPaint();
+  setTimeout(() => {
+    SUP.busy = false;
+    [].concat(lines).filter(Boolean).forEach(l => SUP.log.push({ me: false, html: supText(l) }));
+    SUP.opts = opts; SUP.input = input; SUP.placeholder = placeholder;
+    supPaint();
+  }, 450);
+}
+async function supLoad(fn) {
+  SUP.busy = true; supPaint();
+  try { return await fn(); } catch (e) { if (isAuthError(e)) { supReset(); forceLogout(e.message); } SUP.busy = false; supSay('Não consegui carregar agora (' + e.message + '). Tente de novo em instantes.', supBack()); return null; } finally { SUP.busy = false; }
+}
+const supBack = () => [{ label: 'Voltar ao início', go: () => supMenu() }];
+const supDone = () => [{ label: 'Resolveu, obrigado!', go: () => supSay('Que bom! Se precisar, é só chamar aqui no canto. Boa noite!', supBack()) }, { label: 'Não resolveu', go: supNotSolved }, ...supBack()];
+function supNotSolved() {
+  supSay('Tente fechar e abrir o app e conferir a internet e a localização do celular. Se o problema for com pagamento, com uma pessoa ou com um bar, escolha o assunto que eu passo direto para a nossa equipe.', [
+    { label: 'Pagamento de bebida', go: supFinance }, { label: 'Denunciar uma pessoa', go: supReportPerson }, { label: 'Denunciar um bar', go: supReportVenue }, ...supBack()]);
+}
+function supMenu(first) {
+  const owner = uiRole() === 'owner';
+  const hi = first ? `Oi, ${firstName(me.name)}! Eu sou a assistente automática do LOCALMATCH’S.` : 'Posso ajudar em mais alguma coisa?';
+  const o = owner ? [
+    { label: 'Repasse e pagamentos do bar', go: supOwnerMoney, main: true }, { label: 'Garçom e pedidos', go: supOwnerWaiter }, { label: 'QR Code e check-in', go: supCheckin },
+    { label: 'Falar com a equipe', go: () => supTicketAsk('partner', 'Dono de bar quer falar com a equipe', 'Conte o que você precisa (cardápio, contrato, repasse, outra coisa).') }]
+    : [
+      { label: 'Pagamento de bebida', go: supFinance, main: true }, { label: 'Denunciar uma pessoa', go: supReportPerson, main: true }, { label: 'Denunciar um bar', go: supReportVenue },
+      { label: 'Check-in e QR Code', go: supCheckin }, { label: 'Match e Super Match', go: supMatch }, { label: 'Minha conta', go: supAccount }, { label: 'Dicas de segurança', go: supSafety }, { label: 'Sou dono de bar', go: supOwner }];
+  o.push({ label: 'Meus chamados', go: supMine });
+  supSay([hi, first ? 'Escolha um assunto ou escreva o que aconteceu.' : ''], o);
+}
+
+/* ---------- financeiro ---------- */
+function supFinance() {
+  supSay('Sobre qual situação?', [
+    { label: 'Paguei e a bebida não chegou', go: supNotDelivered, main: true },
+    { label: 'Fui cobrado duas vezes', go: () => supTicketAsk('finance', 'Cobrança em dobro', 'Me conta o valor, o horário e se foi Pix ou cartão.') },
+    { label: 'O pagamento não foi concluído', go: () => supSay('Quando o Pix ou o cartão não é concluído, nada é cobrado e a bebida não é enviada. Dá para tentar de novo ou escolher "No caixa" na hora de enviar.', [{ label: 'Mas apareceu cobrança', go: () => supTicketAsk('finance', 'Cobrança de pagamento não concluído', 'Me conta o valor, o horário e se foi Pix ou cartão.') }, ...supDone()]) },
+    { label: 'Quero cancelar um pedido', go: () => supSay('Depois que o bar recebe o pedido, não dá para cancelar pelo app. Se a pessoa não for encontrada, o garçom marca no sistema e o valor é estornado em até 48 horas, depois da análise do nosso setor financeiro.', supDone()) },
+    { label: 'Comprei Super Match e não caiu', go: supCredits },
+    ...supBack()]);
+}
+function supCredits() {
+  supSay('Os créditos entram assim que o Mercado Pago aprova o pagamento, normalmente em poucos minutos. Abra Perfil → Super Match para atualizar.', [
+    { label: 'Já passou mais de 1 hora', go: () => supTicketAsk('finance', 'Super Match pago e não creditado', 'Me conta o valor, o horário e se foi Pix ou cartão.') }, ...supDone()]);
+}
+async function supNotDelivered() {
+  const list = await supLoad(() => rpc('drink.mine'));
+  if (!list) return;
+  const paid = list.filter(o => o.method !== 'caixa' && (o.paid || o.status === 'not_found' || o.status === 'delivered' || o.status === 'pending')).slice(0, 8);
+  if (!paid.length) return supSay('Não achei bebidas pagas pelo app (Pix ou cartão) na sua conta. Se você escolheu "No caixa", o pagamento foi feito direto no bar.', [
+    { label: 'Mesmo assim fui cobrado', go: () => supTicketAsk('finance', 'Cobrança sem pedido no app', 'Me conta o valor, o bar, o horário e se foi Pix ou cartão.') }, ...supBack()]);
+  supSay('Qual destes pedidos?', paid.map(o => ({ label: `${o.productName} · ${o.venue || 'bar'} · ${fmtDate(o.createdAt)} · ${money(o.totalCents / 100)}`, go: () => supOrder(o) })).concat(supBack()));
+}
+function supOrder(o) {
+  const ticket = [{ label: 'Abrir chamado no financeiro', go: () => supTicketAsk('finance', `Bebida paga: ${o.productName} (${money(o.totalCents / 100)})`, 'Quer contar mais algum detalhe? (ou toque em Enviar sem detalhes)', o.id), main: true }];
+  if (o.status === 'not_found') return supSay(['O garçom não encontrou a pessoa, então esse valor vai ser estornado para você.', 'O estorno pode levar até 48 horas e passa pela análise do nosso setor financeiro.'], [{ label: 'Já passou de 48 horas', go: ticket[0].go, main: true }, ...supDone()]);
+  if (o.status === 'pending') return supSay('Esse pedido ainda está com o bar, esperando a entrega. Se o garçom não encontrar a pessoa, ele marca "não encontrado" e o estorno entra para análise automaticamente (até 48 horas).', [{ label: 'Faz muito tempo e ninguém entregou', go: ticket[0].go, main: true }, { label: 'Ok, vou aguardar', go: () => supSay('Combinado! Você recebe um aviso assim que o bar atualizar o pedido.', supBack()) }]);
+  if (o.status === 'delivered') return supSay(`No sistema essa bebida aparece como entregue${o.deliveredAt ? ' em ' + fmtDate(o.deliveredAt) : ''}. Se ela não chegou de verdade, eu abro um chamado para o nosso setor financeiro analisar junto com o bar.`, ticket.concat(supBack()));
+  supSay('Esse pagamento não foi concluído, então nada foi cobrado.', [{ label: 'Mas apareceu cobrança', go: ticket[0].go }, ...supDone()]);
+}
+
+/* ---------- denúncias ---------- */
+const REASONS_PERSON = ['Assédio ou insistência', 'Ofensas ou ameaças', 'Perfil falso', 'Parece menor de idade', 'Fotos ou conteúdo impróprio', 'Outro motivo'];
+const REASONS_VENUE = ['Cobrança errada', 'Não entregou a bebida', 'Atendimento ou segurança', 'Vendeu álcool para menor', 'Outro motivo'];
+async function supReportPerson() {
+  SUP.log.push({ me: false, html: supText('Sinto muito que isso aconteceu. Se você estiver em perigo agora, ligue 190 ou procure a segurança do bar.') });
+  const list = await supLoad(() => rpc('social.matches'));
+  if (!list) return;
+  const people = list.map(m => ({ label: m.person.name, go: () => supPersonReason({ id: m.person.id, name: m.person.name }) }));
+  supSay(people.length ? 'Quem você quer denunciar?' : 'Você não tem matches abertos agora. Me conta quem é a pessoa:', people.concat([{ label: people.length ? 'Não está na lista' : 'Descrever a pessoa', go: () => supPersonReason(null) }, ...supBack()]));
+}
+function supPersonReason(person) {
+  supSay('Qual foi o problema?', REASONS_PERSON.map(r => ({ label: r, go: () => supPersonDetails(person, r) })).concat(supBack()));
+}
+function supPersonDetails(person, reason) {
+  const ask = person ? `Conte o que aconteceu com ${person.name}. Quanto mais detalhe, mais rápida a análise.` : 'Descreva a pessoa (nome que aparecia no app, bar e horário) e o que aconteceu.';
+  supSay(ask, [], async text => {
+    const r = await supLoad(() => person ? rpc('social.report', { targetId: person.id, reason, details: text }) : rpc('support.create', { category: 'person_report', summary: 'Denúncia: ' + reason, details: text }));
+    if (!r) return;
+    const after = ['Denúncia registrada. Nossa equipe vai analisar em até 24 horas' + (person ? ', lendo a conversa de vocês.' : '.'), 'Se a denúncia for confirmada, a pessoa recebe um aviso e a conta dela pode ser suspensa. O resultado chega para você em Avisos.'];
+    supSay(after, person ? [{ label: `Bloquear ${person.name}`, go: () => supBlock(person), main: true }, { label: 'Dicas de segurança', go: supSafety }, ...supBack()] : [{ label: 'Dicas de segurança', go: supSafety }, ...supBack()]);
+  }, 'Descreva o que aconteceu…');
+}
+async function supBlock(person) {
+  const r = await supLoad(() => rpc('social.block', { targetId: person.id }));
+  if (!r) return;
+  if (view === 'matches' || view === 'home') renderView(view);
+  supSay(`${person.name} foi bloqueado(a): vocês não se veem mais no app.`, supBack());
+}
+async function supReportVenue() {
+  const list = await supLoad(() => rpc('venue.list'));
+  if (!list) return;
+  supSay('Qual bar?', list.slice(0, 12).map(v => ({ label: v.name, go: () => supVenueReason(v) })).concat([{ label: 'Outro bar', go: () => supVenueReason(null) }, ...supBack()]));
+}
+function supVenueReason(v) {
+  supSay('Qual foi o problema?', REASONS_VENUE.map(r => ({ label: r, go: () => supTicketAsk('venue_report', `${v ? v.name : 'Bar'}: ${r}`, v ? 'Conte o que aconteceu, com dia e horário.' : 'Qual é o bar? Conte também o que aconteceu, com dia e horário.', v ? v.id : '') })).concat(supBack()));
+}
+
+/* ---------- respostas prontas ---------- */
+function supCheckin() {
+  supSay('O que está acontecendo?', [
+    { label: 'O QR Code não funciona', go: () => supSay('Abra a câmera do celular e aponte para o QR Code do bar: ele abre o LOCALMATCH’S já no bar certo. Se pedir login, entre que o check-in continua sozinho.', supDone()) },
+    { label: 'Diz que estou longe do bar', go: () => supSay('O check-in só vale perto do bar (até uns 150 metros). Ative a localização precisa do celular e permita a localização para o navegador. Em lugar fechado o GPS pode errar: chegue perto da entrada e tente de novo.', supDone()) },
+    { label: 'Quanto tempo dura o check-in?', go: () => supSay('O check-in dura 6 horas ou até você sair do bar pelo app. Quando você sai, seu perfil some da lista das pessoas de lá.', supDone()) },
+    { label: 'Não aparece ninguém', go: () => supSay('Só aparecem pessoas que fizeram check-in no mesmo bar e combinam com suas preferências (idade e interesse, em Perfil). Quem você já avaliou não aparece de novo.', supDone()) },
+    ...supBack()]);
+}
+function supMatch() {
+  supSay('Sobre o quê?', [
+    { label: 'Como funciona o match?', go: () => supSay('Quando duas pessoas se curtem no mesmo bar, abre um chat de 30 minutos para vocês se encontrarem lá mesmo.', supDone()) },
+    { label: 'O chat sumiu', go: () => supSay('O chat fica aberto por 30 minutos depois do match e depois fecha, para proteger os dois. Se você bloqueou a pessoa ou ela bloqueou você, a conversa também some.', supDone()) },
+    { label: 'O que é Super Match?', go: () => supSay('O Super Match avisa a pessoa que você curtiu muito e coloca seu perfil em destaque. Os créditos ficam em Perfil → Super Match.', supDone()) },
+    { label: 'Comprei Super Match e não caiu', go: supCredits },
+    ...supBack()]);
+}
+function supAccount() {
+  supSay('O que você precisa?', [
+    { label: 'Esqueci minha senha', go: () => supSay('Saia da conta e, na tela de entrar, toque em "Esqueci minha senha". Enviamos um código para o seu e-mail.', supDone()) },
+    { label: 'Trocar foto ou dados', go: () => supSay('Vá em Perfil e edite seus dados e sua foto.', [{ label: 'Abrir Perfil', go: () => { supClose(); renderView('profile'); }, main: true }, ...supBack()]) },
+    { label: 'Excluir minha conta', go: () => supSay('Em Perfil → Excluir conta. Seus dados pessoais são apagados, como manda a LGPD.', [{ label: 'Abrir Perfil', go: () => { supClose(); renderView('profile'); } }, ...supBack()]) },
+    { label: 'Recebi um aviso da equipe', go: () => supSay('A equipe manda um aviso quando confirma uma denúncia sobre a conta. Se acontecer de novo, a conta é suspensa.', [{ label: 'Acho que foi um erro', go: () => supTicketAsk('appeal', 'Contestação de aviso', 'Explique por que você acha que o aviso foi um erro.') }, ...supBack()]) },
+    ...supBack()]);
+}
+function supSafety() {
+  supSay(['Para curtir com segurança:', '• Converse e se encontre dentro do bar.\n• Não recomendamos sair do local com alguém que você acabou de conhecer pelo app. Se for sair, avise um amigo e vá por conta própria.\n• Nunca envie dinheiro, senhas ou documentos.\n• Cada pessoa é responsável pelas próprias escolhas: o LOCALMATCH’S só conecta quem está no mesmo bar.\n• Se algo te incomodar, bloqueie e denuncie. A equipe analisa em até 24 horas.'], [{ label: 'Denunciar uma pessoa', go: supReportPerson }, ...supBack()]);
+}
+function supOwner() {
+  supSay('Legal! Como posso ajudar?', [
+    { label: 'Quero colocar meu bar no app', go: () => supSay('Toque em Perfil → Tenho um bar e preencha os dados. A equipe aprova e libera o painel com QR Code, cardápio e link do garçom. Os 3 primeiros meses não têm mensalidade.', [{ label: 'Abrir o cadastro', go: () => { supClose(); renderView('bar'); }, main: true }, { label: 'Falar com a equipe', go: () => supTicketAsk('partner', 'Quer cadastrar o bar', 'Qual é o nome e a cidade do bar? Deixe também um telefone, se quiser.') }, ...supBack()]) },
+    { label: 'Repasse e pagamentos do bar', go: supOwnerMoney }, { label: 'Garçom e pedidos', go: supOwnerWaiter }, ...supBack()]);
+}
+function supOwnerMoney() {
+  supSay(['Como funciona o dinheiro:', '• Pago no app (Pix ou cartão): repassamos ao bar toda semana o preço cheio do seu cardápio.\n• Pago no caixa: o dinheiro fica com o bar, e o bar repassa semanalmente os 10% da plataforma.\n• O cliente paga o preço do bar + 10%. O bar nunca perde nada.', 'Os valores aparecem no relatório semanal.'], [
+    { label: 'O repasse não caiu', go: () => supTicketAsk('finance', 'Repasse ao bar não recebido', 'Qual semana e qual valor você esperava?') }, ...supDone()]);
+}
+function supOwnerWaiter() {
+  supSay('No Painel, gere o link do garçom e abra no celular dele. Os pedidos aparecem na hora; ele marca "Entregue" ou "Não encontrado". Se marcar "Não encontrado" numa bebida paga no app, o cliente recebe o estorno.', supDone());
+}
+async function supMine() {
+  const list = await supLoad(() => rpc('support.mine'));
+  if (!list) return;
+  if (!list.length) return supSay('Você ainda não abriu nenhum chamado.', supBack());
+  const ST = { open: 'aguardando a equipe', answered: 'respondido', closed: 'encerrado' };
+  supSay(list.slice(0, 6).map(t => `#${String(t.id).slice(0, 6).toUpperCase()} · ${t.categoryLabel} · ${ST[t.status] || t.status}\n${t.summary}${t.reply ? '\nResposta da equipe: ' + t.reply : ''}`), supBack());
+}
+
+/* ---------- chamado para a equipe ---------- */
+function supTicketAsk(category, summary, ask, refId = '') {
+  const send = async details => {
+    const r = await supLoad(() => rpc('support.create', { category, summary, details, refId }));
+    if (!r) return;
+    const n = '#' + String(r.id).slice(0, 6).toUpperCase();
+    const lines = [r.duplicate ? `Você já tem um chamado aberto sobre isso (${n}). A equipe já está vendo.` : `Pronto! Abri o chamado ${n} para a nossa equipe.`, `A resposta chega aqui e em Avisos em até ${r.etaHours || 24} horas.`];
+    if (category === 'finance') lines.push('Se for estorno, o valor pode levar até 48 horas para voltar depois da análise do nosso setor financeiro.');
+    supSay(lines, supBack());
+  };
+  supSay(ask, [{ label: 'Enviar sem detalhes', go: () => send('') }, ...supBack()], send, 'Escreva os detalhes…');
+}
+
+/* ---------- texto livre: entende palavras-chave ---------- */
+function supRoute(text) {
+  const t = supNorm(text);
+  const has = re => re.test(t);
+  if (has(/super ?match|credito/) && has(/pag|compr|cobr|caiu|nao veio/)) return supCredits();
+  if (has(/estorn|reembols|devolv|devoluc|cobra|cobrad|pagu|pagamento|\bpix\b|cartao|dinheiro|repasse|valor/)) { SUP.log.push({ me: false, html: 'Entendi, é sobre pagamento.' }); return supFinance(); }
+  if (has(/assedi|abus|ameac|agred|violen|perfil falso|\bfake\b|menor de idade|ofend|ofens|xing|importun|persegu|nude|tarad/)) { SUP.log.push({ me: false, html: 'Entendi. Vamos registrar uma denúncia.' }); return supReportPerson(); }
+  if (has(/denunc|reclam|problema|golpe/) && has(/\bbar\b|estabelecimento|garcom|balcao|seguranca do/)) return supReportVenue();
+  if (has(/denunc/)) return supSay('Você quer denunciar uma pessoa ou um bar?', [{ label: 'Uma pessoa', go: supReportPerson, main: true }, { label: 'Um bar', go: supReportVenue }, ...supBack()]);
+  if (has(/\bqr\b|check.?in|localiza|\bgps\b|longe|distanc/)) return supCheckin();
+  if (has(/super ?match|credito/)) return supMatch();
+  if (has(/match|curti|\bchat\b|conversa/)) return supMatch();
+  if (has(/senha|login|entrar|excluir|apagar|deletar|\bfoto\b|perfil|e-?mail|aviso|suspens|bloquead/)) return supAccount();
+  if (has(/segur|perigo|sair com|encontro|medo/)) return supSafety();
+  if (has(/\bdono\b|meu bar|parceri|cardapio|garcom|cadastrar (o|meu) bar/)) return supOwner();
+  if (has(/^(oi|ola|opa|e ai|bom dia|boa tarde|boa noite|ajuda|menu)\b/)) return supMenu();
+  supSay('Não entendi direito. Pode escolher um dos assuntos?', [
+    { label: 'Pagamento de bebida', go: supFinance }, { label: 'Denunciar uma pessoa', go: supReportPerson }, { label: 'Denunciar um bar', go: supReportVenue },
+    { label: 'Check-in e QR Code', go: supCheckin }, { label: 'Match e Super Match', go: supMatch }, { label: 'Minha conta', go: supAccount }]);
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-sup-open]')) { e.preventDefault(); e.stopPropagation(); supOpen(); } }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && supPanel() && !supPanel().hidden) supClose(); });
+
 })();

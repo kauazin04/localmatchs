@@ -460,3 +460,47 @@ button.item:hover{border-color:var(--line2)}
 .skel i:first-child{height:38px;width:62%;border-radius:12px}
 @keyframes skel{to{background-position:-200% 0}}
 @media (prefers-reduced-motion:reduce){.skel i{animation:none}}
+
+/* ---------- Suporte: botão no canto + assistente ---------- */
+.sup-fab{position:fixed;z-index:35;right:max(14px,calc(50% - 240px + 14px));bottom:calc(var(--tabbar-h) + 18px + var(--safe-b));display:flex;align-items:center;gap:6px;height:44px;padding:0 16px 0 13px;border-radius:999px;
+  background:linear-gradient(180deg,var(--red),var(--red2));color:#fff;font-weight:600;font-size:14px;box-shadow:0 8px 26px -6px #ff1a3caa;transition:transform .15s}
+.sup-fab:active{transform:scale(.95)}
+.sup-fab .ic{width:20px;height:20px}
+.shell.wide~.sup-fab{right:14px}
+@media (max-width:420px){.sup-fab span{display:none}.sup-fab{width:48px;height:48px;padding:0;justify-content:center}}
+.sup{position:fixed;inset:0;z-index:80;background:#000a;display:flex;align-items:flex-end;justify-content:flex-end;padding:0;animation:fade .2s ease both}
+.sup[hidden]{display:none}
+.sup-card{width:min(100%,420px);height:min(100svh,640px);display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line2);border-radius:24px 24px 0 0;overflow:hidden;animation:up .28s cubic-bezier(.2,.8,.2,1) both}
+@media (min-width:700px){.sup{padding:18px;align-items:flex-end}.sup-card{border-radius:24px;height:min(86svh,640px)}}
+.sup-head{display:flex;align-items:center;gap:10px;padding:12px 10px 12px 14px;border-bottom:1px solid var(--line);background:var(--bg2)}
+.sup-head .grow{display:grid;min-width:0}.sup-head small{color:var(--muted2);font-size:12px}
+.sup-av{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:var(--red-soft);color:var(--red);flex:none}
+.sup-log{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;overscroll-behavior:contain}
+.sup-msg{max-width:86%;padding:10px 13px;border-radius:18px;font-size:14.5px;line-height:1.45;word-wrap:break-word;animation:fade .2s ease both}
+.sup-msg.bot{align-self:flex-start;background:var(--surface2);border:1px solid var(--line);border-bottom-left-radius:6px}
+.sup-msg.me{align-self:flex-end;background:linear-gradient(180deg,var(--red),var(--red2));color:#fff;border-bottom-right-radius:6px}
+.sup-msg.typing{display:flex;gap:4px;padding:13px 14px}
+.sup-msg.typing i{width:7px;height:7px;border-radius:50%;background:var(--muted2);animation:supdot 1s infinite}
+.sup-msg.typing i:nth-child(2){animation-delay:.15s}.sup-msg.typing i:nth-child(3){animation-delay:.3s}
+@keyframes supdot{0%,60%,100%{opacity:.3;transform:none}30%{opacity:1;transform:translateY(-3px)}}
+.sup-opts{display:flex;flex-wrap:wrap;gap:7px;padding:0 14px 10px;max-height:38%;overflow-y:auto}
+.sup-opts:empty{display:none}
+.sup-opt{padding:9px 13px;border-radius:999px;border:1px solid #ff1a3c66;color:#ffb3be;background:#ff1a3c12;font-size:13.5px;font-weight:500;text-align:left}
+.sup-opt.main{background:var(--red-soft);border-color:var(--red);color:#fff}
+.sup-opt:active{transform:scale(.97)}
+.sup-input{display:flex;gap:8px;align-items:center;padding:10px 10px calc(10px + var(--safe-b)) 14px;border-top:1px solid var(--line);background:var(--bg2)}
+.sup-input input{flex:1;min-width:0;height:42px;border-radius:999px;border:1px solid var(--line2);background:var(--surface2);color:var(--text);padding:0 16px;font:inherit}
+.sup-input .icon-btn{color:var(--red)}
+body.sup-on{overflow:hidden}
+.sup-reply-box{margin-top:10px;padding:10px 12px;border-radius:12px;background:#2fd27a12;border:1px solid #2fd27a33;font-size:13.5px;white-space:pre-wrap}
+/* análise de denúncia */
+.mod-chat{display:flex;flex-direction:column;gap:6px;max-height:300px;overflow-y:auto;padding:10px;border:1px solid var(--line);border-radius:14px;background:var(--bg2)}
+.mod-msg{max-width:88%;padding:8px 11px;border-radius:14px;font-size:13.5px;background:var(--surface2)}
+.mod-msg time{color:var(--muted2);font-size:11px}
+.mod-msg.reporter{align-self:flex-end;background:#ffffff10}
+.mod-msg.target{align-self:flex-start;background:var(--red-soft);border:1px solid #ff1a3c44}
+/* na tela de Descobrir o botão flutuante cobriria os botões do card: a Ajuda vai para o topo */
+.topbar .top-right{display:flex;justify-content:flex-end}
+.sup-top{display:none}
+.shell:has(.deck) .sup-top{display:grid}
+.shell:has(.deck)~.sup-fab{display:none}
