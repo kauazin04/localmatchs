@@ -13,7 +13,8 @@
   --tabbar-h:72px;
 }
 *{box-sizing:border-box;margin:0}
-html{background:var(--bg);-webkit-text-size-adjust:100%}
+html{background:var(--bg);-webkit-text-size-adjust:100%;overflow-x:hidden}
+@supports (overflow:clip){html,body{overflow-x:clip}}
 body{min-height:100svh;background:var(--bg);color:var(--text);font:15px/1.45 var(--body);-webkit-font-smoothing:antialiased;overflow-x:hidden}
 body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
   background:radial-gradient(60% 40% at 0% 0%,#ff1a3c14,transparent 70%),radial-gradient(50% 35% at 100% 100%,#ff1a3c12,transparent 70%)}
@@ -256,7 +257,7 @@ button.item:hover{border-color:var(--line2)}
 @keyframes live{50%{box-shadow:0 0 0 8px #2fd27a00}}
 
 /* ---------- descoberta (swipe) ---------- */
-.deck{position:relative;height:min(62svh,560px);min-height:400px}
+.deck{position:relative;height:min(62svh,560px);min-height:400px;overflow-x:clip;overflow-y:visible}
 .swipe-card{position:absolute;inset:0;border-radius:var(--r-lg);overflow:hidden;background:var(--surface2);border:1px solid var(--line2);
   box-shadow:0 30px 60px -30px #000,0 0 0 1px #ffffff08;touch-action:none;user-select:none;-webkit-user-select:none;transition:transform .35s cubic-bezier(.2,.8,.2,1),opacity .35s;will-change:transform;cursor:grab}
 .swipe-card:active{cursor:grabbing}
@@ -294,7 +295,7 @@ button.item:hover{border-color:var(--line2)}
   background:radial-gradient(60% 45% at 50% 42%,#ff1a3c33,transparent 70%),#050506f7;animation:enter .4s ease both;overflow:hidden}
 .match-screen>*{position:relative;z-index:1}
 .match-screen{justify-content:flex-end}
-.match-screen>.match-bg{position:absolute;left:0;right:0;top:0;height:68%;z-index:0;pointer-events:none;overflow:hidden}
+.match-screen>.match-bg{position:absolute;left:0;right:0;top:0;height:68%;z-index:0;pointer-events:none;overflow:hidden;-webkit-mask-image:linear-gradient(#000 70%,transparent);mask-image:linear-gradient(#000 70%,transparent)}
 .match-bg img{width:100%;height:100%;object-fit:cover;object-position:50% 42%;animation:matchZoom 9s ease-out both}
 .match-bg::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(5,5,6,.6) 0%,rgba(5,5,6,0) 22%,rgba(5,5,6,0) 55%,rgba(5,5,6,.75) 82%,#050506 100%)}
 .match-screen .big-heart{display:none}

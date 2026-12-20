@@ -252,15 +252,18 @@ async function maybeAskLocation() {
  * ========================================================================= */
 const GENDERS = ['Homem', 'Mulher', 'Não binário', 'Outro'];
 const INTERESTS = [['Todos', 'Todos'], ['Homem', 'Homens'], ['Mulher', 'Mulheres'], ['Não binário', 'Pessoas não binárias'], ['Outro', 'Outro']];
+/* A administração pode usar o app como cliente na mesma conta ("Usar como cliente" no Perfil). */
+const asClient = () => !!me && me.role === 'admin' && localStorage.getItem('lm_mode') === 'client';
+const uiRole = () => asClient() ? 'client' : me.role;
 function tabs() {
-  if (me.role === 'owner') return [['bar', 'Painel', 'store'], ['waiter', 'Pedidos', 'glass'], ['notifications', 'Avisos', 'bell'], ['profile', 'Perfil', 'user']];
-  if (me.role === 'admin') return [['admin', 'Admin', 'shield'], ['bar', 'Meu bar', 'store'], ['notifications', 'Avisos', 'bell'], ['profile', 'Perfil', 'user']];
+  if (uiRole() === 'owner') return [['bar', 'Painel', 'store'], ['waiter', 'Pedidos', 'glass'], ['notifications', 'Avisos', 'bell'], ['profile', 'Perfil', 'user']];
+  if (uiRole() === 'admin') return [['admin', 'Admin', 'shield'], ['bar', 'Meu bar', 'store'], ['notifications', 'Avisos', 'bell'], ['profile', 'Perfil', 'user']];
   return [['home', 'Descobrir', 'flame'], ['venues', 'Bares', 'pin'], ['matches', 'Matches', 'chat'], ...(FEATURES.groups ? [['groups', 'Grupos', 'users']] : []), ['profile', 'Perfil', 'user']];
 }
 const TAB_OF = { venue: 'venues', chat: 'matches', credits: 'profile', discover: 'home', group: 'groups', gdeck: 'groups', gchat: 'groups' };
 function shell(body, opts = {}) {
   const active = TAB_OF[view] || view;
-  const client = me.role !== 'owner' && me.role !== 'admin';
+  const client = uiRole() !== 'owner' && uiRole() !== 'admin';
   const header = client
     ? `<header class="topbar"><button class="icon-btn" data-view="notifications" aria-label="Avisos">${icon('bell')}${unread ? '<span class="dot-badge"></span>' : ''}</button><div class="mid">${iconFill('flame')}</div><button class="icon-btn" data-view="profile" aria-label="Preferências">${icon('sliders')}</button></header>`
     : `<header class="topbar" style="grid-template-columns:1fr 44px"><div class="mid" style="justify-content:flex-start;padding-left:8px">${iconFill('flame')}${WORDMARK('sm')}</div><button class="icon-btn" data-action="logout" aria-label="Sair">${icon('logout')}</button></header>`;
@@ -313,8 +316,10 @@ async function renderView(v) {
 let pre = null;
 function takePre(k) { if (!pre || !Object.prototype.hasOwnProperty.call(pre, k)) return undefined; const v = pre[k]; delete pre[k]; return v; }
 async function renderHome() {
-  if (me.role === 'owner') { view = 'bar'; return renderBar(); }
-  if (me.role === 'admin') { view = 'admin'; return renderAdmin(); }
+  if (uiRole() === 'owner') { view = 'bar'; return renderBar(); }
+  if (uiRole() === 'admin') { view = 'admin'; return renderAdmin(); }
+  // app.home não traz check-in/descoberta para a conta admin: no modo cliente, busca aqui.
+  if (asClient()) { takePre('checkin'); takePre('discover'); }
   const preCheckin = takePre('checkin');
   checkin = preCheckin !== undefined ? preCheckin : await rpc('checkin.mine');
   if (!checkin) return renderNoCheckin();
@@ -431,6 +436,8 @@ async function swipe(direction) {
     const r = await rpc('social.swipe', { targetId: p.id, direction });
     discoverIndex++;
     swipeBusy = false;
+    // O cartão que saiu voando fica fora da tela e "alarga" a página: no celular isso desenquadrava o "É match!".
+    if (card) card.remove();
     if (r.match) return showMatch(p, r.match);
     renderDeck();
   } catch (e) {
@@ -689,7 +696,7 @@ async function refreshGroupChat() {
 async function joinPendingGroup() {
   if (!FEATURES.groups) return false;
   const code = sessionStorage.getItem('lm_pending_group');
-  if (!code || !me || me.role === 'owner' || me.role === 'admin') return false;
+  if (!code || !me || uiRole() === 'owner' || uiRole() === 'admin') return false;
   sessionStorage.removeItem('lm_pending_group');
   try { const g = await rpc('group.join', { invite: code }); activeGroup = g.id; toast('Você entrou no grupo ' + g.name + '.'); await renderView('group'); return true; }
   catch (e) { toast(e.message, true); return false; }
@@ -708,10 +715,11 @@ async function renderProfile() {
   shell(`<div class="profile-hero">
       <div class="avatar-edit"><span class="avatar" id="profile-preview">${u.photo ? `<img src="${esc(u.photo)}" alt="">` : icon('user', 'lg')}</span><label for="pf-photo" aria-label="Trocar foto">${icon('camera')}</label></div>
       <h1>${esc(firstName(u.name))}${u.age ? ', ' + esc(u.age) : ''}</h1><p class="muted">${esc(u.email)}</p>
-      <div class="chips">${roleChip}${u.gender ? `<span class="chip">${esc(u.gender)}</span>` : ''}${me.role === 'client' || !me.role ? `<span class="chip">${icon('star')} ${esc(d.credits || 0)} Super Match</span>` : ''}</div>
+      <div class="chips">${roleChip}${u.gender ? `<span class="chip">${esc(u.gender)}</span>` : ''}${uiRole() === 'client' || !me.role ? `<span class="chip">${icon('star')} ${esc(d.credits || 0)} Super Match</span>` : ''}</div>
     </div>
     <div class="section"><h2>Atalhos</h2><div class="list">
-      ${me.role === 'client' ? `<button class="item" data-view="credits"><span class="item-ic">${icon('star')}</span><span class="grow"><b>Super Match</b><small>${esc(d.credits || 0)} créditos disponíveis</small></span>${icon('chev', 'chev')}</button>` : ''}
+      ${me.role === 'admin' ? `<button class="item" data-action="${asClient() ? 'mode-admin' : 'mode-client'}"><span class="item-ic">${icon(asClient() ? 'shield' : 'flame')}</span><span class="grow"><b>${asClient() ? 'Voltar ao painel Admin' : 'Usar como cliente'}</b><small>${asClient() ? 'Controle da plataforma e financeiro' : 'Fazer check-in, dar match e enviar bebidas com esta conta'}</small></span>${icon('chev', 'chev')}</button>` : ''}
+      ${uiRole() === 'client' ? `<button class="item" data-view="credits"><span class="item-ic">${icon('star')}</span><span class="grow"><b>Super Match</b><small>${esc(d.credits || 0)} créditos disponíveis</small></span>${icon('chev', 'chev')}</button>` : ''}
       <button class="item" data-view="notifications"><span class="item-ic">${icon('bell')}</span><span class="grow"><b>Avisos</b><small>${unread ? unread + ' não lido(s)' : 'Tudo em dia'}</small></span>${icon('chev', 'chev')}</button>
       ${me.role === 'client' ? `<button class="item" data-view="bar"><span class="item-ic">${icon('store')}</span><span class="grow"><b>Tenho um bar</b><small>Cadastre ou acompanhe seu estabelecimento</small></span>${icon('chev', 'chev')}</button>` : ''}
       ${install}
@@ -803,7 +811,7 @@ async function renderBar() {
     if (!rejected) startVenueStatusPolling();
     return;
   }
-  if (me.role !== 'owner' && me.role !== 'admin') { const fresh = await rpc('auth.me'); me = fresh.user; }
+  if (uiRole() !== 'owner' && uiRole() !== 'admin') { const fresh = await rpc('auth.me'); me = fresh.user; }
   const d = v.dashboard || {}, menu = v.menu || { categories: [], products: [] };
   const catName = id => (menu.categories.find(c => c.id === id) || {}).name || '';
   shell(`${pageHead('Painel do estabelecimento', esc(v.name))}
@@ -897,7 +905,7 @@ function startNotificationPolling() {
       const had = unread; unread = un.length;
       if (!!had !== !!unread) document.querySelectorAll('[data-view="notifications"]').forEach(b => { const dot = b.querySelector('.dot-badge'); if (unread && !dot) b.insertAdjacentHTML('beforeend', '<span class="dot-badge"></span>'); if (!unread && dot) dot.remove(); });
       const latest = un[0];
-      const popped = me && me.role !== 'owner' && me.role !== 'admin' && maybeDrinkPopup(un);
+      const popped = me && uiRole() !== 'owner' && uiRole() !== 'admin' && maybeDrinkPopup(un);
       if (latest && lastNoticeId && latest.id !== lastNoticeId && !popped) {
         if (navigator.vibrate) navigator.vibrate([100, 60, 100]);
         toast(latest.title + (latest.body ? ' — ' + latest.body : ''));
@@ -969,11 +977,11 @@ async function loginComplete(data) {
 async function enterApp() {
   if (payReturn) setTimeout(() => toast(payReturn.status === 'approved' ? 'Pagamento aprovado! O bar já recebeu o pedido.' : payReturn.status === 'rejected' || payReturn.status === 'null' ? 'O pagamento não foi concluído. A bebida não foi enviada.' : 'Pagamento em análise. Assim que for aprovado, o bar recebe o pedido.', payReturn.status === 'rejected' || payReturn.status === 'null'), 600);
   if (await joinPendingGroup()) return;
-  await renderView(me.role === 'owner' ? 'bar' : me.role === 'admin' ? 'admin' : 'home');
+  await renderView(uiRole() === 'owner' ? 'bar' : uiRole() === 'admin' ? 'admin' : 'home');
   if (boot.venueId && boot.qrToken) await autoCheckin();
 }
 function forceLogout(msg) {
-  token = ''; me = null; pre = null; unread = 0; lastNoticeId = null; checkin = null; discovery = []; activeMatch = null; localStorage.removeItem('lm_token'); clearTimers(); authMode = 'login'; authRender(); if (msg) toast(msg, true);
+  token = ''; me = null; pre = null; localStorage.removeItem('lm_mode'); unread = 0; lastNoticeId = null; checkin = null; discovery = []; activeMatch = null; localStorage.removeItem('lm_token'); clearTimers(); authMode = 'login'; authRender(); if (msg) toast(msg, true);
 }
 function fatal(msg) {
   app.innerHTML = `<div class="scene"><div class="lights" style="opacity:.5"></div><div class="onb" style="justify-content:center;text-align:center">${LOGO}<h1 class="title" style="margin:18px 0 8px">Ops, algo deu errado</h1><p class="lead">${esc(msg)}</p><div class="stack" style="margin-top:24px"><button class="btn" data-action="reload">Tentar novamente</button></div></div></div>`;
@@ -1030,6 +1038,8 @@ app.addEventListener('click', async e => {
         case 'reload': return location.reload();
         case 'geo-allow': localStorage.setItem('lm_geo_asked', '1'); try { await geolocate(); toast('Localização liberada.'); } catch (err) { toast(err.message, true); } return (locationAskRender.next || enterApp)();
         case 'geo-skip': localStorage.setItem('lm_geo_asked', '1'); return (locationAskRender.next || enterApp)();
+        case 'mode-client': localStorage.setItem('lm_mode', 'client'); toast('Modo cliente: faça check-in no QR de um bar.'); return renderView('home');
+        case 'mode-admin': localStorage.removeItem('lm_mode'); return renderView('admin');
         case 'logout': try { await rpc('auth.logout'); } catch (err) {} return forceLogout(), toast('Você saiu da conta.');
         case 'leave-checkin': if (!(await ask('Sair do bar?', 'Sua foto da noite será removida e você deixa de aparecer para as pessoas daqui.', 'Sair do bar', true))) return; await rpc('checkin.leave'); toast('Você saiu do bar.'); return renderView('home');
         case 'refresh-venue': return withBusy(b, async () => { const v = await rpc('venue.mine'); if (v && v.status === 'approved') { const d = await rpc('auth.me'); me = d.user; toast('Cadastro aprovado. Painel liberado.'); return renderBar(); } toast(v && v.status === 'rejected' ? 'O cadastro precisa de ajustes.' : 'Seu cadastro ainda está em análise.'); });
