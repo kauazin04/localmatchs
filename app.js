@@ -1,4 +1,4 @@
-/* LOCALMATCH — front-end (PWA). O mesmo arquivo roda dentro do Apps Script (HtmlService). */
+/* LOCALMATCH’S — front-end (PWA). O mesmo arquivo roda dentro do Apps Script (HtmlService). */
 (() => {
 'use strict';
 
@@ -94,7 +94,7 @@ const icon = (name, cls = '') => `<svg class="ic ${FILLED.has(name) ? 'fill ' : 
 const iconFill = (name, cls = '') => `<svg class="ic fill ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 
 const LOGO = `<svg class="logo-pin" viewBox="0 0 64 80" aria-hidden="true"><defs><linearGradient id="lmg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff4058"/><stop offset="1" stop-color="#b3001b"/></linearGradient></defs><path d="M32 78S5 50.5 5 30a27 27 0 0 1 54 0c0 20.5-27 48-27 48z" fill="url(#lmg)"/><path d="M32 11.5c1.6 6.6 11.4 10.4 11.4 20.6a11.4 11.4 0 0 1-22.8 0c0-5.4 3.2-9 5.6-10.8.2 3.8 2 5.8 4.4 6-1.7-6.6.4-12 1.4-15.8z" fill="#0b0b0c"/><path d="M32.6 29.5c.6 2.6 4.4 4 4.4 8a5 5 0 0 1-10 0c0-2.2 1.3-3.6 2.3-4.3.1 1.5.8 2.3 1.7 2.4-.6-2.6.3-4.6 1.6-6.1z" fill="#ff2a46"/></svg>`;
-const WORDMARK = (cls = '') => `<div class="wordmark ${cls}">Local<em>match</em></div>`;
+const WORDMARK = (cls = '') => `<div class="wordmark ${cls}">Local<em>match’s</em></div>`;
 const WAVES = `<svg class="waves" viewBox="0 0 400 200" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="lmw" x1="0" x2="1"><stop offset="0" stop-color="#ff1a3c" stop-opacity="0"/><stop offset=".55" stop-color="#ff1a3c"/><stop offset="1" stop-color="#ff1a3c" stop-opacity=".1"/></linearGradient><filter id="lmb"><feGaussianBlur stdDeviation="7"/></filter></defs><path d="M-20 150C70 100 170 190 420 95" stroke="url(#lmw)" stroke-width="22" fill="none" filter="url(#lmb)" opacity=".55"/><path d="M-20 160C90 120 210 205 420 115" stroke="url(#lmw)" stroke-width="2.2" fill="none"/><path d="M-20 172C110 140 230 215 420 135" stroke="url(#lmw)" stroke-width="1.2" fill="none" opacity=".7"/><path d="M-20 186C130 160 250 222 420 156" stroke="url(#lmw)" stroke-width=".8" fill="none" opacity=".5"/></svg>`;
 
 function toast(msg, error = false) {
@@ -154,17 +154,17 @@ const SLIDES = [
 ];
 function onboardingRender() {
   clearTimers();
-  app.innerHTML = `<div class="scene"><div class="lights"></div><div class="crowd"></div>${WAVES}
-    <div class="onb-top"><div class="brand-stack">${LOGO}${WORDMARK()}</div></div>
+  app.innerHTML = `<div class="scene onb-scene"><div class="onb-bg" aria-hidden="true">${SLIDES.map((_, k) => `<img src="img/onb${k + 1}.webp" alt="" class="${k ? '' : 'on'}" ${k ? 'loading="lazy"' : 'fetchpriority="high"'}>`).join('')}</div>${WAVES}
+    <div class="onb-top compact"><div class="brand-row">${LOGO}${WORDMARK('sm')}</div></div>
     <div class="onb">
       <div class="slides" id="slides">${SLIDES.map(s => `<div class="slide"><div class="bar"></div><h1 class="display">${esc(s[0])}<br>${esc(s[1])}</h1><p>${esc(s[2])}</p></div>`).join('')}</div>
       <div class="dots" id="dots">${SLIDES.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>
       <div class="stack"><button class="btn" data-mode="register">Criar conta</button><button class="btn outline" data-mode="login">Entrar</button></div>
       <p class="legal">Ao continuar, você concorda com nossos Termos de Uso e Política de Privacidade.<br>Exclusivo para maiores de 18 anos.</p>
     </div></div>`;
-  const slides = $('#slides'), dots = [...document.querySelectorAll('#dots i')];
+  const slides = $('#slides'), dots = [...document.querySelectorAll('#dots i')], bgs = [...document.querySelectorAll('.onb-bg img')];
   let i = 0;
-  slides.addEventListener('scroll', () => { const n = Math.round(slides.scrollLeft / slides.clientWidth); if (n !== i) { i = n; dots.forEach((d, k) => d.classList.toggle('on', k === i)); } }, { passive: true });
+  slides.addEventListener('scroll', () => { const n = Math.round(slides.scrollLeft / slides.clientWidth); if (n !== i) { i = n; dots.forEach((d, k) => d.classList.toggle('on', k === i)); bgs.forEach((g, k) => g.classList.toggle('on', k === i)); } }, { passive: true });
   slideTimer = setInterval(() => { if (!document.body.contains(slides)) return clearInterval(slideTimer); slides.scrollTo({ left: ((i + 1) % SLIDES.length) * slides.clientWidth, behavior: 'smooth' }); }, 4500);
 }
 
@@ -322,7 +322,7 @@ function renderNoCheckin() {
     <div class="card glow hero-card"><div class="pin-pulse">${iconFill('pin')}</div>
       <div class="eyebrow">Check-in necessário</div>
       <h1 class="display" style="margin-top:8px">Em qual festa<br>você <em>está?</em></h1>
-      <p class="muted">Escaneie o QR Code do LOCALMATCH na entrada do bar. O app confirma sua localização num raio de até 150 m.</p>
+      <p class="muted">Escaneie o QR Code do LOCALMATCH’S na entrada do bar. O app confirma sua localização num raio de até 150 m.</p>
       <div class="stack" style="margin-top:20px"><button class="btn" data-action="scan-help">${icon('qr', 'sm')} Como fazer check-in</button><button class="btn outline" data-view="venues">Explorar bares</button></div>
     </div>
     <div class="feature-row">
@@ -330,7 +330,7 @@ function renderNoCheckin() {
       <div class="feature">${icon('clock')}<b>30 min</b><span>De conversa por match</span></div>
       <div class="feature">${icon('star')}<b>R$ 0,50</b><span>Super Match inicial</span></div>
     </div>
-    <button class="item" data-view="bar" style="margin-top:14px"><span class="item-ic">${icon('store')}</span><span class="grow"><b>Tem um bar?</b><small>Cadastre seu estabelecimento no LOCALMATCH.</small></span>${icon('chev', 'chev')}</button>`);
+    <button class="item" data-view="bar" style="margin-top:14px"><span class="item-ic">${icon('store')}</span><span class="grow"><b>Tem um bar?</b><small>Cadastre seu estabelecimento no LOCALMATCH’S.</small></span>${icon('chev', 'chev')}</button>`);
 }
 function checkinBar() {
   if (!checkin) return '';
@@ -467,7 +467,7 @@ function nightPhotoSheet() {
  * ========================================================================= */
 async function renderVenues() {
   const list = await rpc('venue.list');
-  shell(pageHead('Estabelecimentos', 'Bares com <em>LOCALMATCH</em>', 'A descoberta libera quando você escaneia o QR Code no próprio bar.') +
+  shell(pageHead('Estabelecimentos', 'Bares com <em>LOCALMATCH’S</em>', 'A descoberta libera quando você escaneia o QR Code no próprio bar.') +
     `<div class="list venue-list" style="display:grid;gap:12px">${list.map(v => `<button class="venue-card" data-venue="${esc(v.id)}">
       <div class="cover" style="${coverStyle(v.id)}">${icon('glass')}<span class="chip green">${icon('users')} ${esc(v.presentCount)} agora</span></div>
       <div class="venue-body"><b>${esc(v.name)}</b><small>${icon('pin', 'xs')} ${esc(v.address)}, ${esc(v.city)} - ${esc(v.state)}</small><small><span class="stars">${stars(v.rating.average)}</span> ${v.rating.average || '—'} (${esc(v.rating.count)})</small></div>
@@ -483,7 +483,7 @@ async function renderVenue() {
     ${v.description ? `<p class="lead">${esc(v.description)}</p>` : ''}
     ${v.photos && v.photos.length > 1 ? `<div class="gallery">${v.photos.slice(1).map(ph => `<img src="${esc(ph)}" alt="Foto do bar">`).join('')}</div>` : ''}
     <div class="card" style="margin-top:16px"><h3>${icon('pin', 'sm')} Endereço</h3><p>${esc(v.address)}, ${esc(v.city)} - ${esc(v.state)}</p></div>
-    <div class="card"><h3>${icon('qr', 'sm')} Como entrar</h3><p>Vá até o bar e escaneie o QR Code LOCALMATCH exibido no local. A localização é confirmada no seu celular.</p></div>
+    <div class="card"><h3>${icon('qr', 'sm')} Como entrar</h3><p>Vá até o bar e escaneie o QR Code LOCALMATCH’S exibido no local. A localização é confirmada no seu celular.</p></div>
     <div class="card"><h3>Cardápio</h3>${v.menu.filter(c => c.products.length).map(c => `<div class="menu-cat"><h4>${esc(c.name)}</h4>${c.products.map(x => `<div class="menu-line"><div><b>${esc(x.name)}</b>${x.description ? `<small>${esc(x.description)}</small>` : ''}${x.soldOut ? '<small style="color:var(--red)">Esgotado</small>' : ''}</div><span class="price">${money(x.price)}</span></div>`).join('')}</div>`).join('') || '<p>Cardápio ainda não cadastrado.</p>'}</div>
     <div class="card"><h3>Avaliações</h3><div class="list" style="margin-top:8px">${reviews.map(r => `<div class="item"><div class="grow"><b>${esc(r.firstName)} <span class="stars" style="font-size:12px">${'★'.repeat(r.rating)}</span></b>${r.comment ? `<small style="white-space:normal">${esc(r.comment)}</small>` : ''}</div></div>`).join('') || '<p>Este bar ainda não recebeu avaliações.</p>'}</div>
       <form class="form" data-form="review" style="margin-top:16px"><input type="hidden" name="venueId" value="${esc(v.id)}">
@@ -564,7 +564,7 @@ async function renderProfile() {
   const u = me = d.user;
   const roleChip = u.role === 'admin' ? `<span class="chip red">${icon('shield')} Admin</span>` : u.role === 'owner' ? `<span class="chip red">${icon('store')} Dono de bar</span>` : '';
   const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.navigator.standalone;
-  const install = installPrompt ? `<button class="item" data-action="install">${'<span class="item-ic">' + icon('download') + '</span>'}<span class="grow"><b>Instalar o app</b><small>Abra o LOCALMATCH direto da tela inicial.</small></span>${icon('chev', 'chev')}</button>`
+  const install = installPrompt ? `<button class="item" data-action="install">${'<span class="item-ic">' + icon('download') + '</span>'}<span class="grow"><b>Instalar o app</b><small>Abra o LOCALMATCH’S direto da tela inicial.</small></span>${icon('chev', 'chev')}</button>`
     : isIos && !HAS_GAS ? `<div class="item"><span class="item-ic">${icon('download')}</span><span class="grow"><b>Instale no iPhone</b><small style="white-space:normal">No Safari, toque em Compartilhar → “Adicionar à Tela de Início”.</small></span></div>` : '';
   shell(`<div class="profile-hero">
       <div class="avatar-edit"><span class="avatar" id="profile-preview">${u.photo ? `<img src="${esc(u.photo)}" alt="">` : icon('user', 'lg')}</span><label for="pf-photo" aria-label="Trocar foto">${icon('camera')}</label></div>
@@ -626,7 +626,7 @@ const venueFields = (v = {}) => `
 async function renderBar() {
   const v = await rpc('venue.mine');
   if (!v) {
-    shell(pageHead('Para estabelecimentos', 'Traga seu bar pro <em>LOCALMATCH</em>', 'Depois da aprovação você recebe QR Code de check-in, cardápio, painel de pedidos e acesso para o garçom.') +
+    shell(pageHead('Para estabelecimentos', 'Traga seu bar pro <em>LOCALMATCH’S</em>', 'Depois da aprovação você recebe QR Code de check-in, cardápio, painel de pedidos e acesso para o garçom.') +
       `<div class="card"><form class="form" data-form="apply-venue">${venueFields()}<button class="btn">Enviar para aprovação</button></form></div>`);
     return;
   }
@@ -665,7 +665,7 @@ async function renderBar() {
       <form data-form="menu-category" class="row" style="margin-top:12px"><div class="input" style="flex:1">${icon('plus', 'sm')}<input name="name" placeholder="Nova categoria" required></div><button class="btn ghost sm">Adicionar</button></form></div>
     <div class="cols" style="margin-top:14px">
       <div class="card"><h3>Dados públicos</h3><form class="form" data-form="save-venue">${venueFields(v)}<button class="btn ghost">Salvar dados</button></form></div>
-      <div class="card"><h3>Assinatura</h3><div class="chips" style="margin:6px 0 10px"><span class="chip">${esc(v.subscriptionStatus || 'não configurada')}</span></div><p>Valor mensal definido pela administração do LOCALMATCH.</p>
+      <div class="card"><h3>Assinatura</h3><div class="chips" style="margin:6px 0 10px"><span class="chip">${esc(v.subscriptionStatus || 'não configurada')}</span></div><p>Valor mensal definido pela administração do LOCALMATCH’S.</p>
         <button class="btn" data-action="subscribe">Assinar / atualizar</button>${v.subscriptionId ? `<button class="btn danger" data-action="cancel-subscription">Cancelar assinatura</button>` : ''}</div>
     </div>
     <div class="card" style="margin-top:14px"><h3>Fotos do bar · ${(v.photos || []).length}/12</h3>
@@ -806,8 +806,8 @@ function fatal(msg) {
   app.innerHTML = `<div class="scene"><div class="lights" style="opacity:.5"></div><div class="onb" style="justify-content:center;text-align:center">${LOGO}<h1 class="title" style="margin:18px 0 8px">Ops, algo deu errado</h1><p class="lead">${esc(msg)}</p><div class="stack" style="margin-top:24px"><button class="btn" data-action="reload">Tentar novamente</button></div></div></div>`;
 }
 function comingSoon() {
-  console.warn('LOCALMATCH: API_URL vazia. Edite config.js e coloque a URL /exec da implantação do Apps Script.');
-  app.innerHTML = `<div class="scene"><div class="lights"></div><div class="onb" style="justify-content:center;text-align:center"><div class="brand-stack">${LOGO}${WORDMARK()}</div><h1 class="title" style="margin:26px 0 8px">Chegando <em>em breve</em></h1><p class="lead">O LOCALMATCH está quase pronto para abrir. Logo você vai poder fazer check-in no seu bar favorito e dar match com quem está lá.</p></div></div>`;
+  console.warn('LOCALMATCH’S: API_URL vazia. Edite config.js e coloque a URL /exec da implantação do Apps Script.');
+  app.innerHTML = `<div class="scene"><div class="lights"></div><div class="onb" style="justify-content:center;text-align:center"><div class="brand-stack">${LOGO}${WORDMARK()}</div><h1 class="title" style="margin:26px 0 8px">Chegando <em>em breve</em></h1><p class="lead">O LOCALMATCH’S está quase pronto para abrir. Logo você vai poder fazer check-in no seu bar favorito e dar match com quem está lá.</p></div></div>`;
 }
 async function init() {
   if (!HAS_GAS && !CFG.API_URL) return comingSoon();
@@ -855,7 +855,7 @@ app.addEventListener('click', async e => {
         case 'logout': try { await rpc('auth.logout'); } catch (err) {} return forceLogout(), toast('Você saiu da conta.');
         case 'leave-checkin': if (!(await ask('Sair do bar?', 'Sua foto da noite será removida e você deixa de aparecer para as pessoas daqui.', 'Sair do bar', true))) return; await rpc('checkin.leave'); toast('Você saiu do bar.'); return renderView('home');
         case 'refresh-venue': return withBusy(b, async () => { const v = await rpc('venue.mine'); if (v && v.status === 'approved') { const d = await rpc('auth.me'); me = d.user; toast('Cadastro aprovado. Painel liberado.'); return renderBar(); } toast(v && v.status === 'rejected' ? 'O cadastro precisa de ajustes.' : 'Seu cadastro ainda está em análise.'); });
-        case 'scan-help': return sheet(`<h2>Como fazer check-in</h2><div class="list" style="margin:14px 0 18px">${[['store', 'Vá até um bar participante'], ['qr', 'Abra a câmera e escaneie o QR Code LOCALMATCH da entrada'], ['gps', 'Permita o acesso à localização (raio de 150 m)'], ['clock', 'Pronto: seu check-in vale por 6 horas']].map(([i, t], k) => `<div class="item"><span class="item-ic">${icon(i)}</span><span class="grow"><small>Passo ${k + 1}</small><b style="white-space:normal">${t}</b></span></div>`).join('')}</div><button class="btn" data-view="venues">Ver bares participantes</button>`);
+        case 'scan-help': return sheet(`<h2>Como fazer check-in</h2><div class="list" style="margin:14px 0 18px">${[['store', 'Vá até um bar participante'], ['qr', 'Abra a câmera e escaneie o QR Code LOCALMATCH’S da entrada'], ['gps', 'Permita o acesso à localização (raio de 150 m)'], ['clock', 'Pronto: seu check-in vale por 6 horas']].map(([i, t], k) => `<div class="item"><span class="item-ic">${icon(i)}</span><span class="grow"><small>Passo ${k + 1}</small><b style="white-space:normal">${t}</b></span></div>`).join('')}</div><button class="btn" data-view="venues">Ver bares participantes</button>`);
         case 'refresh-discover': return renderView('home');
         case 'swipe-left': closeSheet(); return swipe('left');
         case 'swipe-right': closeSheet(); return swipe('right');
@@ -874,7 +874,7 @@ app.addEventListener('click', async e => {
         case 'chat-menu': return chatMenu();
         case 'unmatch': closeSheet(); if (!(await ask('Desfazer match?', 'A conversa será encerrada para vocês dois.', 'Desfazer', true))) return; await rpc('social.unmatch', { matchId: activeMatch }); activeMatch = null; toast('Match desfeito.'); return renderView('matches');
         case 'block-from-chat': closeSheet(); if (!chatPerson || !chatPerson.id) throw new Error('Match indisponível.'); if (!(await ask('Bloquear ' + chatPerson.name + '?', 'Vocês não vão mais se ver no app e a conversa será encerrada.', 'Bloquear', true))) return; await rpc('social.block', { targetId: chatPerson.id }); activeMatch = null; toast('Usuário bloqueado.'); return renderView('matches');
-        case 'report-from-chat': if (!chatPerson || !chatPerson.id) throw new Error('Match indisponível.'); return sheet(`<h2>Denunciar ${esc(chatPerson.name)}</h2><p class="lead">A equipe LOCALMATCH vai analisar. Se estiver em perigo, procure a segurança do bar ou ligue 190.</p><form class="form" data-form="report"><input type="hidden" name="targetId" value="${esc(chatPerson.id)}"><div class="field"><label>Motivo</label><select name="reason"><option>Assédio</option><option>Perfil falso</option><option>Conteúdo inadequado</option><option>Comportamento abusivo</option><option>Menor de idade</option><option>Outro</option></select></div><div class="field"><textarea name="details" maxlength="500" placeholder="Detalhes (opcional)"></textarea></div><button class="btn danger">Enviar denúncia</button></form>`);
+        case 'report-from-chat': if (!chatPerson || !chatPerson.id) throw new Error('Match indisponível.'); return sheet(`<h2>Denunciar ${esc(chatPerson.name)}</h2><p class="lead">A equipe LOCALMATCH’S vai analisar. Se estiver em perigo, procure a segurança do bar ou ligue 190.</p><form class="form" data-form="report"><input type="hidden" name="targetId" value="${esc(chatPerson.id)}"><div class="field"><label>Motivo</label><select name="reason"><option>Assédio</option><option>Perfil falso</option><option>Conteúdo inadequado</option><option>Comportamento abusivo</option><option>Menor de idade</option><option>Outro</option></select></div><div class="field"><textarea name="details" maxlength="500" placeholder="Detalhes (opcional)"></textarea></div><button class="btn danger">Enviar denúncia</button></form>`);
         case 'install': if (installPrompt) { installPrompt.prompt(); installPrompt = null; } return;
       }
     }
@@ -981,7 +981,7 @@ if (!HAS_GAS && 'serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
-window.addEventListener('appinstalled', () => { installPrompt = null; toast('LOCALMATCH instalado!'); });
+window.addEventListener('appinstalled', () => { installPrompt = null; toast('LOCALMATCH’S instalado!'); });
 
 init();
 })();
