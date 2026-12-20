@@ -1,6 +1,6 @@
 /* LOCALMATCH — service worker: app shell offline + atualização em segundo plano.
  * Chamadas à API (POST no Apps Script) nunca passam pelo cache. */
-const VERSION = 'lm-v0.2.2';
+const VERSION = 'lm-v0.2.3';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -19,6 +19,11 @@ self.addEventListener('fetch', e => {
   // Navegação: rede primeiro (pega versão nova), cache se estiver offline.
   if (req.mode === 'navigate') {
     e.respondWith(fetch(req).then(r => { const copy = r.clone(); caches.open(VERSION).then(c => c.put('index.html', copy)); return r; }).catch(() => caches.match('index.html')));
+    return;
+  }
+  // config.js: rede primeiro, para uma URL de API nova valer já na próxima abertura.
+  if (sameOrigin && url.pathname.endsWith('/config.js')) {
+    e.respondWith(fetch(req).then(r => { const copy = r.clone(); caches.open(VERSION).then(c => c.put(req, copy)); return r; }).catch(() => caches.match(req)));
     return;
   }
   // Arquivos estáticos e fontes: cache imediato + atualização em segundo plano.
