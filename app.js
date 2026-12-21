@@ -1080,16 +1080,58 @@ async function renderBar() {
       <form class="form" data-form="venue-photo"><label class="file-drop" style="min-height:110px">${icon('image', 'lg')}<span>Adicionar foto</span><input type="file" name="photo" accept="image/*" required data-preview></label><button class="btn ghost">Enviar foto</button></form>
       <div class="photo-grid">${(v.photos || []).map((ph, i) => `<figure><img src="${esc(ph)}" alt=""><button class="icon-btn" data-remove-venue-photo="${i}" aria-label="Remover">${icon('trash', 'sm')}</button></figure>`).join('')}</div></div>`, { wide: true });
 }
+const ORDER_TOAST = { paid: 'Pagamento confirmado. Pode preparar.', unpaid: 'Pedido cancelado por falta de pagamento.', delivered: 'Entrega registrada.', not_found: 'Pedido marcado: pessoa não encontrada.' };
+/* QR da entrada que muda a cada 5 minutos: foto do QR não serve para fazer check-in de longe. */
+function qrDynHtml(q) {
+  if (!q) return '';
+  return `<div class="card qr-dyn" id="qr-dyn" style="margin-top:14px;text-align:left"><h3>${icon('qr', 'sm')} QR da entrada (antifraude)</h3>
+    <p class="tiny" style="margin:4px 0 10px">Um QR que muda a cada ${q.minutes || 5} minutos, para mostrar numa tela na entrada. Foto do QR enviada para quem está fora do bar perde a validade.</p>
+    <div class="btn-row"><button class="btn sm" data-action="qr-live">${icon('qr', 'sm')} Abrir tela do QR</button>
+    ${q.dynamicOnly ? `<button class="btn ghost sm" data-action="qr-mode" data-on="0">Voltar a aceitar o QR impresso</button>` : `<button class="btn ghost sm" data-action="qr-mode" data-on="1">Exigir só o QR da tela</button>`}</div>
+    <p class="tiny" style="margin-top:8px">${q.dynamicOnly ? '<b>Ativo:</b> só o QR da tela vale. O QR impresso não funciona.' : 'Hoje o QR impresso e o da tela valem.'}</p></div>`;
+}
+let qrTimer = null;
+async function qrScreen() {
+  const box = document.createElement('div'); box.className = 'qr-screen'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'QR Code da entrada');
+  box.innerHTML = `<button class="icon-btn qr-close" aria-label="Fechar">${icon('x')}</button><div class="qr-in"><img class="qr-brand" src="img/logo-nome.webp" alt="LOCALMATCH’S"><h2 id="qr-venue">Carregando…</h2><div class="qr-frame"><img id="qr-live" alt="QR Code de check-in"></div><p class="qr-tip">Aponte a câmera do celular para fazer check-in</p><p class="tiny" id="qr-left"></p></div>`;
+  document.body.appendChild(box);
+  // Tela cheia e tela sempre acesa ajudam no tablet da entrada; se o aparelho não deixar, o QR aparece igual.
+  try { const fs = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); fs && fs.catch && fs.catch(() => {}); } catch (e) {}
+  let wake = null; try { navigator.wakeLock && navigator.wakeLock.request('screen').then(w => { wake = w; }, () => {}); } catch (e) {}
+  const close = () => { clearTimeout(qrTimer); qrTimer = null; box.remove(); try { wake && wake.release(); } catch (e) {} try { document.fullscreenElement && document.exitFullscreen(); } catch (e) {} };
+  box.querySelector('.qr-close').addEventListener('click', close);
+  const load = async () => {
+    if (!document.body.contains(box)) return;
+    try {
+      const q = await rpc('venue.qrLive', waiterToken ? { waiterToken } : {});
+      $('#qr-venue', box).textContent = q.venue;
+      $('#qr-live', box).src = 'https://api.qrserver.com/v1/create-qr-code/?size=600x600&margin=0&data=' + encodeURIComponent(q.url);
+      $('#qr-left', box).textContent = 'Este código muda sozinho a cada ' + (q.minutes || 5) + ' minutos.';
+      qrTimer = setTimeout(load, Math.min(q.refreshInMs + 1500, 5 * 60000));
+    } catch (e) { $('#qr-left', box).textContent = 'Sem conexão. Tentando de novo…'; qrTimer = setTimeout(load, 15000); }
+  };
+  load();
+}
 async function renderWaiter() {
   if (waiterTimer) clearInterval(waiterTimer);
   waiterTimer = null;
-  const orderCard = (o, attr) => `<div class="card"><div class="row">${o.toPhoto ? `<img src="${esc(o.toPhoto)}" alt="" style="width:84px;height:84px;object-fit:cover;border-radius:16px;flex:none">` : `<span class="item-ic" style="width:84px;height:84px;border-radius:16px">${icon('user', 'lg')}</span>`}
-      <div class="grow" style="flex:1;min-width:0"><span class="chip yellow">Pendente · ${fmtTime(o.createdAt)}</span><h3 style="margin-top:8px">${esc(o.productName)}</h3><p>Para <b style="color:var(--text)">${esc(o.toName)}</b> · de ${esc(o.fromName)}</p>${o.payment && o.payment !== 'caixa' ? `<span class="chip green" style="margin-top:8px">${icon('check')} Pago pelo app</span>` : `<span class="chip red" style="margin-top:8px">${icon('cash')} Cobrar ${money((o.chargeCents || 0) / 100)} de ${esc(o.fromName)} no caixa</span>`}</div></div>
-      <div class="btn-row"><button class="btn sm" ${attr}="${esc(o.id)}" data-status="delivered">${icon('check', 'sm')} Entregue</button><button class="btn ghost sm" ${attr}="${esc(o.id)}" data-status="not_found">Não achei</button></div></div>`;
+  const orderCard = (o, attr) => {
+    const caixa = !o.payment || o.payment === 'caixa', due = caixa && !o.paid, photo = due ? o.fromPhoto : o.toPhoto;
+    const pic = photo ? `<img src="${esc(photo)}" alt="" style="width:84px;height:84px;object-fit:cover;border-radius:16px;flex:none">` : `<span class="item-ic" style="width:84px;height:84px;border-radius:16px">${icon('user', 'lg')}</span>`;
+    const pay = !caixa ? `<span class="chip green" style="margin-top:8px">${icon('check')} Pago pelo app</span>`
+      : due ? `<span class="chip red" style="margin-top:8px">${icon('cash')} Cobrar ${money((o.chargeCents || 0) / 100)} de ${esc(o.fromName)} no caixa</span><p class="tiny" style="margin-top:6px">Na foto: ${esc(o.fromName)}, quem paga. Só prepare depois de receber.</p>`
+      : `<span class="chip green" style="margin-top:8px">${icon('check')} Pago no caixa</span>`;
+    const btns = due
+      ? `<button class="btn sm" ${attr}="${esc(o.id)}" data-status="paid">${icon('check', 'sm')} Recebi o pagamento</button><button class="btn ghost sm" ${attr}="${esc(o.id)}" data-status="unpaid">Não pagou</button>`
+      : `<button class="btn sm" ${attr}="${esc(o.id)}" data-status="delivered">${icon('check', 'sm')} Entregue</button><button class="btn ghost sm" ${attr}="${esc(o.id)}" data-status="not_found">Não achei</button>`;
+    return `<div class="card"><div class="row">${pic}
+      <div class="grow" style="flex:1;min-width:0"><span class="chip yellow">${due ? 'Aguardando pagamento' : 'Pendente'} · ${fmtTime(o.createdAt)}</span><h3 style="margin-top:8px">${esc(o.productName)}</h3><p>Para <b style="color:var(--text)">${esc(o.toName)}</b> · de ${esc(o.fromName)}</p>${pay}</div></div>
+      <div class="btn-row">${btns}</div></div>`;
+  };
   if (waiterToken) {
     const [r, live] = await Promise.all([rpc('waiter.publicOrders', { waiterToken }), rpc('staff.panel', { waiterToken }).catch(() => null)]);
     paintedSeq = navSeq; app.innerHTML = `<div class="shell wide bare"><header class="topbar" style="grid-template-columns:1fr auto"><div class="mid" style="justify-content:flex-start;padding-left:8px"><img class="top-emblem" src="img/logo-emblema.webp" alt="">${WORDMARK('sm')}</div><button class="btn ghost sm" data-action="refresh-waiter">${icon('refresh', 'sm')} Atualizar</button></header>
-      <main class="page">${pageHead('Equipe do bar', 'Pedidos · ' + esc(r.venue), 'Pedidos de ajuda, bebidas e enquete do DJ. Atualiza sozinho a cada 10 segundos.')}${live ? staffHelpHtml(live.help, 'data-help-staff') : ''}<div class="list" style="margin-top:14px">${r.orders.map(o => orderCard(o, 'data-waiter-order')).join('') || empty('glass', 'Nenhum pedido pendente', 'Os novos pedidos aparecem aqui.')}</div>${live ? `<div style="margin-top:14px">${staffPollHtml(live.poll)}</div>` : ''}</main></div>`;
+      <main class="page">${pageHead('Equipe do bar', 'Pedidos · ' + esc(r.venue), 'Pedidos de ajuda, bebidas e enquete do DJ. Atualiza sozinho a cada 10 segundos.')}<button class="btn ghost sm" data-action="qr-live" style="margin-top:10px">${icon('qr', 'sm')} QR da entrada</button>${live ? staffHelpHtml(live.help, 'data-help-staff') : ''}<div class="list" style="margin-top:14px">${r.orders.map(o => orderCard(o, 'data-waiter-order')).join('') || empty('glass', 'Nenhum pedido pendente', 'Os novos pedidos aparecem aqui.')}</div>${live ? `<div style="margin-top:14px">${staffPollHtml(live.poll)}</div>` : ''}</main></div>`;
     startWaiterPolling();
     return;
   }
@@ -1100,7 +1142,7 @@ async function renderWaiter() {
 const SUP_ST = { open: ['aberto', 'yellow'], answered: ['respondido', 'green'], closed: ['encerrado', ''] };
 function adminTicketHtml(t) {
   const st = SUP_ST[t.status] || [t.status, ''], R = c => money((c || 0) / 100), r = t.ref;
-  const ref = !r ? '' : r.kind === 'order' ? `<div class="tiny" style="margin-top:6px">${icon('glass', 'xs')} Pedido: ${esc(r.product)} · ${esc(r.venue)} · ${R(r.totalCents)} · ${{ pix: 'Pix', card: 'Cartão', caixa: 'Caixa' }[r.method] || esc(r.method)}${r.paid ? ' · pago' : ''} · ${{ pending: 'a entregar', delivered: 'entregue', not_found: 'não encontrado' }[r.status] || esc(r.status)} · ${fmtDate(r.createdAt)}</div>`
+  const ref = !r ? '' : r.kind === 'order' ? `<div class="tiny" style="margin-top:6px">${icon('glass', 'xs')} Pedido: ${esc(r.product)} · ${esc(r.venue)} · ${R(r.totalCents)} · ${{ pix: 'Pix', card: 'Cartão', caixa: 'Caixa' }[r.method] || esc(r.method)}${r.paid ? ' · pago' : ''} · ${{ pending: 'a entregar', delivered: 'entregue', not_found: 'não encontrado', unpaid: 'não pago (cancelado)' }[r.status] || esc(r.status)} · ${fmtDate(r.createdAt)}</div>`
     : r.kind === 'venue' ? `<div class="tiny" style="margin-top:6px">${icon('store', 'xs')} Bar: ${esc(r.name)} (${esc(r.city || '')}) · ${r.status === 'hidden' ? 'oculto' : esc(r.status)}</div>`
     : `<div class="tiny" style="margin-top:6px">${icon('user', 'xs')} Pessoa: ${esc(r.name)} · ${esc(r.status)} · ${r.warnings} aviso(s)</div>`;
   const acts = t.status === 'closed' ? '' : `<div class="btn-row" style="margin-top:10px"><button class="btn sm" data-sup-reply="${esc(t.id)}">${icon('chat', 'sm')} Responder</button>${r && r.kind === 'venue' && r.status === 'approved' ? `<button class="btn danger sm" data-admin-venue="${esc(r.id)}" data-status="hidden" data-name="${esc(r.name)}">${icon('eye', 'sm')} Ocultar bar</button>` : ''}${r && r.kind === 'user' && r.status === 'active' ? `<button class="btn danger sm" data-admin-user="${esc(r.id)}" data-status="suspended">Suspender conta</button>` : ''}<button class="btn ghost sm" data-sup-close-ticket="${esc(t.id)}">Encerrar</button></div>`;
@@ -1147,7 +1189,7 @@ async function renderAdmin() {
   if (me.role !== 'admin') { toast('Acesso administrativo restrito.', true); view = 'home'; return renderHome(); }
   const [ov, venues, reports, users, fin, tickets] = await Promise.all([vrpc('admin.overview'), vrpc('admin.venues'), vrpc('admin.reports'), vrpc('admin.users'), vrpc('admin.finance'), vrpc('admin.support').catch(() => [])]);
   adminFin = fin; adminTickets = tickets;
-  const R = c => money((c || 0) / 100), PAY = { pix: 'Pix', card: 'Cartão', caixa: 'Caixa' }, ST = { pending: 'a entregar', delivered: 'entregue', not_found: 'não achou' };
+  const R = c => money((c || 0) / 100), PAY = { pix: 'Pix', card: 'Cartão', caixa: 'Caixa' }, ST = { pending: 'a entregar', delivered: 'entregue', not_found: 'não achou', unpaid: 'não pago' };
   const st = s => s === 'approved' ? '<span class="chip green">aprovado</span>' : s === 'pending' ? '<span class="chip yellow">em análise</span>' : s === 'rejected' ? '<span class="chip red">rejeitado</span>' : s === 'hidden' ? '<span class="chip red">oculto</span>' : `<span class="chip">${esc(s)}</span>`;
   shell(pageHead('Controle da plataforma', 'Administração') +
     `<div class="stats"><div class="stat"><b>${ov.users}</b><span>Contas</span></div><div class="stat"><b>${ov.activeUsers}</b><span>Ativas</span></div><div class="stat hot"><b>${ov.pendingVenues}</b><span>Bares em análise</span></div><div class="stat hot"><b>${ov.reports}</b><span>Denúncias abertas</span></div><div class="stat hot"><b>${ov.support || 0}</b><span>Chamados abertos</span></div></div>
@@ -1371,7 +1413,9 @@ app.addEventListener('click', async e => {
         case 'night-photo': return nightPhotoSheet();
         case 'cookie-prefs': return consentBanner(true);
         case 'delete-account': return sheet(`<h2>Excluir conta</h2><p class="lead">Seus dados de identificação serão anonimizados. Mensagens e registros mínimos podem ser mantidos por segurança. Isso não pode ser desfeito.</p><form class="form" data-form="delete-account"><div class="field"><label>Digite EXCLUIR para confirmar</label><input name="confirm" required autocomplete="off"></div><button class="btn danger">Excluir minha conta</button></form>`);
-        case 'show-qr': case 'create-qr': return withBusy(b, async () => { if (b.dataset.action === 'create-qr' && !(await ask('Trocar o QR Code?', 'O QR impresso para de funcionar na hora. Use só se ele foi copiado por alguém de fora.', 'Trocar QR', true))) return; const q = await rpc(b.dataset.action === 'create-qr' ? 'venue.rotateQr' : 'venue.qr'); const area = $('#qr-area'); if (area) area.innerHTML = `<img class="qr-img" alt="QR Code de check-in" src="https://api.qrserver.com/v1/create-qr-code/?size=400x400&margin=0&data=${encodeURIComponent(q.url)}"><p class="tiny break">${esc(q.url)}</p><div class="btn-row"><button class="btn ghost sm" data-copy="${esc(q.url)}">${icon('copy', 'sm')} Copiar link</button><button class="btn ghost sm" data-action="create-qr">${icon('refresh', 'sm')} Trocar QR</button></div>`; });
+        case 'qr-live': return qrScreen();
+        case 'qr-mode': return withBusy(b, async () => { const on = b.dataset.on === '1'; if (on && !(await ask('Exigir o QR da tela?', 'O QR impresso para de funcionar. O check-in só vai funcionar com o QR da tela, que muda a cada 5 minutos. Deixe a tela ligada na entrada.', 'Exigir QR da tela'))) return; const r = await rpc('venue.qrMode', { dynamicOnly: on }); const box = $('#qr-dyn'); if (box) box.outerHTML = qrDynHtml(Object.assign(await rpc('venue.qrLive'), r)); toast(on ? 'Agora só o QR da tela vale para o check-in.' : 'O QR impresso voltou a valer.'); });
+        case 'show-qr': case 'create-qr': return withBusy(b, async () => { if (b.dataset.action === 'create-qr' && !(await ask('Trocar o QR Code?', 'O QR impresso para de funcionar na hora. Use só se ele foi copiado por alguém de fora.', 'Trocar QR', true))) return; const q = await rpc(b.dataset.action === 'create-qr' ? 'venue.rotateQr' : 'venue.qr'); const area = $('#qr-area'); if (area) area.innerHTML = `<img class="qr-img" alt="QR Code de check-in" src="https://api.qrserver.com/v1/create-qr-code/?size=400x400&margin=0&data=${encodeURIComponent(q.url)}"><p class="tiny break">${esc(q.url)}</p><div class="btn-row"><button class="btn ghost sm" data-copy="${esc(q.url)}">${icon('copy', 'sm')} Copiar link</button><button class="btn ghost sm" data-action="create-qr">${icon('refresh', 'sm')} Trocar QR</button></div>${qrDynHtml(await rpc('venue.qrLive').catch(() => null))}`; });
         case 'venue-location': return withBusy(b, async () => { const g = await geolocate(); if (g.accuracy > 50) throw new Error('Precisão do GPS: ' + Math.round(g.accuracy) + ' m. Precisa ser até 50 m — tente perto da entrada, em local aberto.'); await rpc('venue.location', g); toast('Localização do bar salva.'); return renderBar(); });
         case 'waiter-link': return withBusy(b, async () => { const r = await rpc('waiter.link'); const area = $('#waiter-link-area'); if (area) area.innerHTML = `<p class="tiny break" style="margin-top:10px">${esc(r.url)}</p><button class="btn ghost sm" data-copy="${esc(r.url)}">${icon('copy', 'sm')} Copiar link</button>`; });
         case 'refresh-waiter': return renderWaiter();
@@ -1402,8 +1446,8 @@ app.addEventListener('click', async e => {
     if (b.dataset.removeVenuePhoto !== undefined) { if (!(await ask('Remover foto?', 'A foto sai da página pública do bar.', 'Remover', true))) return; await rpc('venue.photo.remove', { index: Number(b.dataset.removeVenuePhoto) }); toast('Foto removida.'); return renderBar(); }
     if (b.dataset.notification) { const row = b.closest('.item'); if (row) row.style.opacity = .6; b.remove(); unread = Math.max(0, unread - 1); rpc('notification.read', { notificationId: b.dataset.notification }).catch(err => toast(err.message, true)); return; }
     if (b.dataset.copy) { try { await navigator.clipboard.writeText(b.dataset.copy); toast('Link copiado.'); } catch (err) { toast('Não foi possível copiar. Selecione o link e copie manualmente.', true); } return; }
-    if (b.dataset.waiterOrder) return withBusy(b, async () => { await rpc('waiter.publicUpdate', { waiterToken, orderId: b.dataset.waiterOrder, status: b.dataset.status }); toast('Pedido atualizado.'); return renderWaiter(); });
-    if (b.dataset.ownerOrder) return withBusy(b, async () => { await rpc('waiter.update', { orderId: b.dataset.ownerOrder, status: b.dataset.status }); toast('Pedido atualizado.'); return renderWaiter(); });
+    if (b.dataset.waiterOrder) return withBusy(b, async () => { await rpc('waiter.publicUpdate', { waiterToken, orderId: b.dataset.waiterOrder, status: b.dataset.status }); toast(ORDER_TOAST[b.dataset.status] || 'Pedido atualizado.'); return renderWaiter(); });
+    if (b.dataset.ownerOrder) return withBusy(b, async () => { await rpc('waiter.update', { orderId: b.dataset.ownerOrder, status: b.dataset.status }); toast(ORDER_TOAST[b.dataset.status] || 'Pedido atualizado.'); return renderWaiter(); });
     if (b.dataset.adminVenue) {
       if (b.dataset.status === 'hidden' && !(await ask('Ocultar ' + (b.dataset.name || 'este bar') + '?', 'O bar some do app para os clientes e os check-ins abertos lá são encerrados. Nada é apagado: dá para restaurar depois.', 'Ocultar', true))) return;
       return withBusy(b, async () => { await rpc('admin.venueReview', { venueId: b.dataset.adminVenue, status: b.dataset.status }); toast(b.dataset.status === 'hidden' ? 'Bar ocultado.' : 'Cadastro atualizado.'); return renderAdmin(); });
