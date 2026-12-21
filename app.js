@@ -14,11 +14,14 @@ const app = $('#app');
 const FEATURES = { groups: false };
 const qs = new URLSearchParams(location.search);
 const clean = v => String(v || '').replace(/[^A-Za-z0-9_-]/g, '');
-const boot = window.LM_BOOT || { venueId: clean(qs.get('venue')), qrToken: clean(qs.get('qr')), waiterToken: clean(qs.get('garcom')) };
+const boot = window.LM_BOOT || { venueId: clean(qs.get('venue')), qrToken: clean(qs.get('qr')), waiterToken: clean(qs.get('garcom')), resgate: clean(qs.get('resgate')).slice(0, 8) };
+/* O aparelho da equipe guarda o link do garçom: assim, quando o garçom lê o QR de retirada com a câmera do celular, o app abre já confirmando. */
+try { if (boot.waiterToken) localStorage.setItem('lm_staff', boot.waiterToken); else if (boot.resgate && localStorage.getItem('lm_staff')) boot.waiterToken = clean(localStorage.getItem('lm_staff')); } catch (e) {}
 if (!boot.venueId && sessionStorage.getItem('lm_pending_qr')) {
   try { Object.assign(boot, JSON.parse(sessionStorage.getItem('lm_pending_qr'))); } catch (e) {}
 }
 if (boot.venueId && boot.qrToken) sessionStorage.setItem('lm_pending_qr', JSON.stringify({ venueId: boot.venueId, qrToken: boot.qrToken }));
+const plusReturn = qs.get('plus') === 'assinatura';
 const payReturn = qs.get('pagamento') ? { order: clean(qs.get('pagamento')), status: clean(qs.get('collection_status') || qs.get('status')) } : null;
 if (FEATURES.groups && qs.get('grupo')) sessionStorage.setItem('lm_pending_group', String(qs.get('grupo')).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64));
 if (location.search && !window.LM_BOOT) { try { history.replaceState({}, '', location.pathname); } catch (e) {} }
@@ -124,7 +127,7 @@ function toast(msg, error = false) {
  * API: google.script.run (dentro do Apps Script) ou fetch (PWA hospedado)
  * ========================================================================= */
 /* Leituras que não mudam nada no servidor. Qualquer outra ação, quando dá certo, invalida o cache. */
-const READS = new Set(['app.home', 'checkin.mine', 'discover.list', 'venue.list', 'venue.public', 'venue.mine', 'venue.qr', 'social.matches', 'chat.messages', 'group.mine', 'group.get', 'group.discover', 'group.messages', 'group.matchFriends', 'auth.me', 'billing.credits', 'social.likedMe', 'notification.list', 'drink.sendable', 'drink.sender', 'waiter.orders', 'waiter.publicOrders', 'menu.owner', 'admin.overview', 'admin.venues', 'admin.reports', 'admin.users', 'admin.finance', 'admin.support', 'admin.reportContext', 'support.mine', 'drink.mine', 'staff.panel', 'help.mine', 'night.recap']);
+const READS = new Set(['app.home', 'checkin.mine', 'discover.list', 'venue.list', 'venue.public', 'venue.mine', 'venue.qr', 'social.matches', 'chat.messages', 'group.mine', 'group.get', 'group.discover', 'group.messages', 'group.matchFriends', 'auth.me', 'billing.credits', 'social.likedMe', 'notification.list', 'drink.sendable', 'drink.sender', 'waiter.orders', 'waiter.publicOrders', 'menu.owner', 'admin.overview', 'admin.venues', 'admin.reports', 'admin.users', 'admin.finance', 'admin.support', 'admin.reportContext', 'support.mine', 'drink.mine', 'drink.pickups', 'staff.panel', 'help.mine', 'night.recap']);
 /* O que cada tipo de ação pode ter mudado (além do próprio domínio). */
 const TOUCHES = { social: ['chat', 'notification'], drink: ['social', 'notification', 'chat'], checkin: ['venue', 'auth', 'discover'], menu: ['venue', 'drink'], waiter: ['venue', 'admin'], profile: ['auth'], billing: ['auth'], review: ['venue'], group: ['notification', 'venue'], venue: ['menu', 'admin', 'drink'], admin: ['venue', 'notification', 'support'], support: ['admin', 'notification'], chat: ['social'], notification: ['drink'], help: ['checkin', 'staff', 'notification'], notice: ['staff', 'checkin', 'notification'], poll: ['staff', 'checkin', 'notification'] };
 const viewCache = new Map();
@@ -373,7 +376,7 @@ async function renderView(v) {
   closeSheet();
   view = v;
   if (!me) return authRender();
-  const routes = { home: renderHome, discover: renderHome, venues: renderVenues, venue: renderVenue, matches: renderMatches, chat: renderChat, profile: renderProfile, drinks: renderNotifications, groups: renderGroups, group: renderGroup, gdeck: renderGroupDeck, gchat: renderGroupChat, bar: renderBar, waiter: renderWaiter, admin: renderAdmin, credits: renderCredits, plus: renderPlus, notifications: renderNotifications };
+  const routes = { home: renderHome, discover: renderHome, venues: renderVenues, venue: renderVenue, matches: renderMatches, chat: renderChat, profile: renderProfile, drinks: renderNotifications, pedidos: renderOrders, groups: renderGroups, group: renderGroup, gdeck: renderGroupDeck, gchat: renderGroupChat, bar: renderBar, waiter: renderWaiter, admin: renderAdmin, credits: renderCredits, plus: renderPlus, notifications: renderNotifications };
   const seq = ++navSeq;
   // Se os dados não estiverem em cache, mostra a aba nova na hora com a tela provisória.
   setTimeout(() => { if (seq === navSeq && paintedSeq !== seq && me) shell(SKELETON, { skeleton: true, wide: uiRole() !== 'client' }); }, 40);
@@ -570,18 +573,49 @@ function personInfo() {
     <h3 class="h3">Sobre</h3><p class="lead" style="margin:4px 0 18px">${esc(p.bio || 'Aproveitando a noite.')}</p>
     <div class="deck-actions"><button class="ra nope" data-action="swipe-left" aria-label="Passar">${icon('x', 'lg')}</button><button class="ra star" data-action="swipe-super" aria-label="Super Match">${icon('star')}</button><button class="ra like" data-action="swipe-right" aria-label="Curtir">${iconFill('heart')}</button><button class="ra drink" data-action="send-drink" aria-label="Enviar bebida">${icon('glass')}</button></div>`);
 }
-async function sendDrinkUi() {
-  const p = discovery[discoverIndex];
-  if (!p) return;
-  const r = await vrpc('drink.sendable');
-  const items = Array.isArray(r) ? r : r.items, online = !Array.isArray(r) && !!r.online;
-  if (!items.length) return toast('Este bar ainda não tem bebidas disponíveis para envio.', true);
-  const opt = (v, ic, title, sub, on, checked) => `<label class="pay-opt ${on ? '' : 'off'}"><input type="radio" name="payment" value="${v}" ${checked ? 'checked' : ''} ${on ? '' : 'disabled'}><span class="pay-ic">${icon(ic)}</span><b>${title}</b><small>${on ? sub : 'Em breve'}</small></label>`;
-  sheet(`<h2>Pagar uma bebida</h2><p class="lead">Para ${esc(p.name)}. O envio também conta como curtida e o bar leva até a pessoa.</p>
-    <form class="form" data-form="send-drink"><input type="hidden" name="toId" value="${esc(p.id)}">
-      <div class="list">${items.map((x, i) => `<label class="item" style="cursor:pointer"><input type="radio" name="productId" value="${esc(x.id)}" ${i ? '' : 'checked'} style="accent-color:var(--red);width:18px;height:18px"><span class="grow"><b>${esc(x.name)}</b><small>${esc(x.category)}${x.description ? ' · ' + esc(x.description) : ''}</small></span><b>${money(x.price)}</b></label>`).join('')}</div>
-      <div class="field" style="margin-top:4px"><label>Como você quer pagar?</label><div class="pay-opts">${opt('pix', 'pix', 'Pix', 'Na hora, pelo app', online, online)}${opt('card', 'card', 'Cartão', 'Crédito ou débito', online, false)}${opt('caixa', 'cash', 'No caixa', 'Paga no balcão', true, !online)}</div></div>
-      <button class="btn">${icon('glass', 'sm')} Enviar bebida</button></form>`);
+/* Bebida: dois caminhos bem diferentes desde o primeiro toque.
+ * 🎟️ "Pra mim" (amarelo): paga pelo app e retira no balcão mostrando um QR/código.
+ * 🍹 "Pra outra pessoa" (vermelho): o garçom leva até a pessoa; quem comprou fica onde está.
+ * O admin liga cada modo por bar; se o bar só aceita um, só aquele cartão aparece. */
+async function sendDrinkUi(forMe) {
+  const p = forMe ? null : discovery[discoverIndex];
+  const r = await rpc('drink.sendable');
+  const old = Array.isArray(r), online = !old && !!r.online, modes = old ? { delivery: true, pickup: false } : (r.modes || { delivery: true, pickup: false });
+  const giftItems = old ? r : (r.items || []), meItems = old ? [] : (r.pickupItems || []);
+  const gift = !!p && modes.delivery && giftItems.length > 0, mine = modes.pickup && online && meItems.length > 0;
+  if (!gift && !mine) return toast(forMe ? 'Este bar ainda não tem retirada no balcão pelo app.' : 'Este bar ainda não tem bebidas disponíveis para envio.', true);
+  const mode = gift ? 'gift' : 'pickup';
+  const list = (items, kind) => `<div class="list drink-items" data-for="${kind}" ${kind === mode ? '' : 'hidden'}>${items.map((x, i) => `<label class="item" style="cursor:pointer"><input type="radio" name="productId" value="${esc(x.id)}" data-price="${esc(x.price)}" ${i ? '' : 'checked'} ${kind === mode ? '' : 'disabled'} style="accent-color:var(--${kind === 'pickup' ? 'amber' : 'red'});width:18px;height:18px"><span class="grow"><b>${esc(x.name)}</b><small>${esc(x.category)}${x.description ? ' · ' + esc(x.description) : ''}</small></span><b>${money(x.price)}</b></label>`).join('')}</div>`;
+  const card = (kind, eyebrow, title, sub) => `<button type="button" class="dmode ${kind} ${kind === mode ? 'on' : ''}" data-drink-mode="${kind}" aria-pressed="${kind === mode}"><span class="dmode-eye">${eyebrow}</span><b>${title}</b><small>${sub}</small></button>`;
+  const opt = (v, ic, title, sub, on, checked) => `<label class="pay-opt ${on ? '' : 'off'}" data-pay="${v}"><input type="radio" name="payment" value="${v}" ${checked ? 'checked' : ''} ${on ? '' : 'disabled'}><span class="pay-ic">${icon(ic)}</span><b>${title}</b><small>${on ? sub : 'Em breve'}</small></label>`;
+  const who = p ? `<div class="dgift-to" data-for="gift" ${mode === 'gift' ? '' : 'hidden'}>${p.photo ? `<img src="${esc(p.photo)}" alt="">` : `<span class="item-ic">${icon('user')}</span>`}<span><b>Para ${esc(p.name)}${p.age ? ', ' + esc(p.age) : ''}</b><small>Aqui no bar agora</small></span></div>` : '';
+  sheet(`<h2>${gift && mine ? 'Pra quem é essa bebida?' : mine ? '🎟️ Bebida pra mim' : 'Mandar uma bebida'}</h2>
+    <form class="form drink-form ${mode}" data-form="send-drink">${p ? `<input type="hidden" name="toId" value="${esc(p.id)}"><input type="hidden" name="toName" value="${esc(p.name)}">` : ''}<input type="hidden" name="mode" value="${mode}">
+      ${gift && mine ? `<div class="dmodes">${card('pickup', 'Você busca', '🎟️ Pra mim', 'Pague pelo app e retire no balcão mostrando um QR. Sem pedir de novo e sem pagar no caixa.')}${card('gift', 'Garçom leva', '🍹 Pra outra pessoa', `O garçom leva até ${esc(p.name)}. Você não precisa ir ao balcão.`)}</div>`
+        : `<p class="lead" style="margin:0">${mine ? 'Pague pelo app e retire no balcão mostrando um QR. Sem pedir de novo e sem pagar no caixa.' : `O garçom leva até ${esc(p.name)}. O envio também conta como curtida.`}</p>`}
+      ${who}${gift ? list(giftItems, 'gift') : ''}${mine ? list(meItems, 'pickup') : ''}
+      <div class="field" style="margin-top:4px"><label>Como você quer pagar?</label><div class="pay-opts">${opt('pix', 'pix', 'Pix', 'Na hora, pelo app', online, online)}${opt('card', 'card', 'Cartão', 'Crédito ou débito', online, false)}${opt('caixa', 'cash', 'No caixa', 'Paga no balcão', mode === 'gift', !online && mode === 'gift')}</div></div>
+      <button class="btn drink-go ${mode === 'pickup' ? 'amber' : ''}"></button></form>`);
+  drinkFormSync($('#lm-sheet .drink-form'));
+}
+/* Troca entre "Pra mim" e "Pra outra pessoa": cor, lista de bebidas, formas de pagamento e texto do botão. */
+function drinkFormSync(f, mode) {
+  if (!f) return;
+  if (mode) f.elements.mode.value = mode;
+  mode = f.elements.mode.value;
+  f.classList.toggle('pickup', mode === 'pickup'); f.classList.toggle('gift', mode === 'gift');
+  f.querySelectorAll('.dmode').forEach(c => { const on = c.dataset.drinkMode === mode; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); });
+  f.querySelectorAll('[data-for]').forEach(el => {
+    const on = el.dataset.for === mode; el.hidden = !on;
+    el.querySelectorAll('input').forEach(i => { i.disabled = !on; });
+    if (on && el.classList.contains('drink-items') && !el.querySelector('input:checked')) { const first = el.querySelector('input'); if (first) first.checked = true; }
+  });
+  const caixa = f.querySelector('[data-pay="caixa"]');
+  if (caixa) { const i = caixa.querySelector('input'), ok = mode === 'gift'; caixa.classList.toggle('off', !ok); i.disabled = !ok; caixa.querySelector('small').textContent = ok ? 'Paga no balcão' : 'Só para presente'; if (!ok && i.checked) { const pix = f.querySelector('[data-pay="pix"] input'); if (pix && !pix.disabled) pix.checked = true; } }
+  const it = f.querySelector('.drink-items:not([hidden]) input:checked'), price = it ? money(Number(it.dataset.price)) : '';
+  const btn = f.querySelector('.drink-go'); btn.classList.toggle('amber', mode === 'pickup');
+  const toName = f.elements.toName ? f.elements.toName.value : '';
+  btn.textContent = mode === 'pickup' ? `🎟️ Pagar e retirar no balcão · ${price}` : `🍹 Mandar para ${toName || 'a pessoa'} · ${price}`;
 }
 function nightPhotoSheet() {
   sheet(`<h2>Foto da noite</h2><p class="lead">Só aparece para quem está com check-in ativo neste mesmo bar. Some quando seu check-in termina.</p>
@@ -822,6 +856,7 @@ async function renderProfile() {
     </div>
     <div class="section"><h2>Atalhos</h2><div class="list">
       ${me.role === 'admin' ? `<button class="item" data-action="${asClient() ? 'mode-admin' : 'mode-client'}"><span class="item-ic">${icon(asClient() ? 'shield' : 'flame')}</span><span class="grow"><b>${asClient() ? 'Voltar ao painel Admin' : 'Usar como cliente'}</b><small>${asClient() ? 'Controle da plataforma e financeiro' : 'Fazer check-in, dar match e enviar bebidas com esta conta'}</small></span>${icon('chev', 'chev')}</button>` : ''}
+      ${uiRole() === 'client' ? `<button class="item" data-view="pedidos"><span class="item-ic">${icon('glass')}</span><span class="grow"><b>Meus pedidos</b><small>Retiradas no balcão e bebidas que você mandou</small></span>${icon('chev', 'chev')}</button>` : ''}
       ${uiRole() === 'client' ? `<button class="item plus-item" data-view="plus"><span class="item-ic"><img src="img/logo-emblema-plus.webp" alt=""></span><span class="grow"><b>LOCALMATCH’S Plus</b><small>${u.plusForever ? 'Admin: tudo ilimitado, sem prazo' : u.plus ? 'Ativo até ' + esc(fmtDate(u.plusUntil)) : 'Curtidas sem limite e quem curtiu você'}</small></span>${icon('chev', 'chev')}</button>` : ''}
       ${uiRole() === 'client' ? `<button class="item" data-view="credits"><span class="item-ic">${icon('star')}</span><span class="grow"><b>Super Match</b><small>${esc(superTxt(d.credits))} créditos disponíveis</small></span>${icon('chev', 'chev')}</button>` : ''}
       <button class="item" data-view="notifications"><span class="item-ic">${icon('bell')}</span><span class="grow"><b>Avisos</b><small>${unread ? unread + ' não lido(s)' : 'Tudo em dia'}</small></span>${icon('chev', 'chev')}</button>
@@ -941,14 +976,21 @@ async function renderPlus() {
     shell(back + hero + head + `
       <div class="card" style="margin-top:14px"><label class="switch-row"><span class="grow"><b>Modo discreto</b><small>Só vê seu perfil quem você curtiu primeiro. Ninguém mais te encontra no baralho.</small></span>
         <input type="checkbox" class="switch" data-action="toggle-discreet" ${c.discreet ? 'checked' : ''}></label></div>
-      ${c.plusForever ? '' : `<button class="btn plus" data-action="buy-plus" style="margin-top:14px">Renovar: +${esc(pk.days)} dias por ${money(pk.cents / 100)}</button>
-      <p class="tiny">Pagamento único pelo Mercado Pago (Pix ou cartão). Não renova sozinho.</p>`}` + plusPerks());
+      ${c.plusForever ? '' : plusSubBox(c, pk, true)}` + plusPerks());
     return;
   }
   shell(back + hero + `<h1 class="title" style="text-align:center;margin-top:6px">Aproveite a noite <em class="pl">sem limite</em></h1>` + plusPerks() +
     `<div class="card plus-card" style="margin-top:14px;text-align:center"><div class="plus-price">${money(pk.cents / 100)}<small> / ${esc(pk.days)} dias</small></div>
-      <button class="btn plus" data-action="buy-plus" style="margin-top:12px">Assinar o Plus</button>
-      <p class="tiny">Pagamento único pelo Mercado Pago (Pix ou cartão). Não renova sozinho: você decide se quer mais 30 dias.</p></div>`);
+      ${plusSubBox(c, pk, false)}</div>`);
+}
+/* Duas formas de ter o Plus: mensal (o cartão é cobrado todo mês até cancelar) ou 30 dias avulso (Pix ou cartão, não renova). */
+function plusSubBox(c, pk, active) {
+  const price = money(pk.cents / 100);
+  if (c.plusSub === 'authorized') return `<div class="card" style="margin-top:14px"><b>Assinatura mensal ativa</b><p class="tiny" style="margin:4px 0 10px">${price} por mês no cartão, pelo Mercado Pago. Se cancelar, o Plus continua até o fim dos dias já pagos.</p><button class="btn ghost sm" data-action="cancel-plus-sub">Cancelar renovação</button></div>`;
+  return `<button class="btn plus" data-action="sub-plus" style="margin-top:14px">${active ? 'Ativar renovação mensal' : 'Assinar mensal'} · ${price}/mês</button>
+    <p class="tiny">Cobrado todo mês no cartão pelo Mercado Pago. Cancele quando quiser, aqui mesmo.</p>
+    <button class="btn ghost" data-action="buy-plus" style="margin-top:8px">${active ? 'Renovar' : 'Só 30 dias'}: +${esc(pk.days)} dias por ${price} (Pix ou cartão)</button>
+    <p class="tiny">Pagamento único. Não renova sozinho.</p>`;
 }
 function likesPackCard(c) {
   const pk = (c && c.likesPack) || { likes: 10, bonusSuper: 2, cents: 499 };
@@ -1026,7 +1068,9 @@ function nightExtras() {
   if (!checkin) return '<div id="night-extras"></div>';
   // Pedido de ajuda não aparece em destaque: só o escudo muda de cor, para ninguém por perto perceber.
   const hb = $('.help-btn'); if (hb) hb.classList.toggle('on', !!checkin.help);
-  return `<div id="night-extras">${(checkin.notices || []).map(noticeCard).join('')}${pollStrip(checkin.poll)}</div>`;
+  const dm = checkin.drinkModes || {};
+  const drinks = dm.pickup ? `<div class="drink-strip"><button class="btn amber sm" data-action="drink-for-me">🎟️ Pedir bebida pra mim</button><button class="btn ghost sm" data-view="pedidos">${icon('glass', 'sm')} Meus pedidos</button></div>` : '';
+  return `<div id="night-extras">${drinks}${(checkin.notices || []).map(noticeCard).join('')}${pollStrip(checkin.poll)}</div>`;
 }
 /* Atualiza só avisos e enquete, sem mexer no card que a pessoa está arrastando. */
 async function refreshNightExtras() {
@@ -1147,8 +1191,9 @@ function staffNoticeHtml(list) {
 async function renderNotifications() {
   const ns = await vrpc('notification.list');
   unread = ns.filter(n => !n.read).length;
-  const ic = t => ({ match: 'heart', message: 'chat', drink: 'glass', drink_sent: 'glass', drink_status: 'glass', super_match: 'star', credits: 'star', venue_status: 'store', admin_alert: 'shield', support_reply: 'chat', moderation_warning: 'flag', moderation_suspended: 'ban', report_result: 'shield', group: 'users', group_vote: 'users', group_match: 'users', group_invite: 'users', help: 'shield', help_status: 'shield', venue_notice: 'bolt', dj_poll: 'music', dj_poll_result: 'music' }[t] || 'bell');
-  const extra = n => n.type === 'drink' && n.canRespond ? `<button class="btn sm" style="margin-top:10px" data-drink-profile="${esc(n.data.orderId)}">${icon('user', 'sm')} Ver perfil de ${esc(n.data.fromName || 'quem enviou')}</button>`
+  const ic = t => ({ match: 'heart', message: 'chat', drink: 'glass', drink_sent: 'glass', drink_status: 'glass', pickup_ready: 'glass', super_match: 'star', credits: 'star', venue_status: 'store', admin_alert: 'shield', support_reply: 'chat', moderation_warning: 'flag', moderation_suspended: 'ban', report_result: 'shield', group: 'users', group_vote: 'users', group_match: 'users', group_invite: 'users', help: 'shield', help_status: 'shield', venue_notice: 'bolt', dj_poll: 'music', dj_poll_result: 'music' }[t] || 'bell');
+  const extra = n => n.type === 'pickup_ready' ? `<button class="btn amber sm" style="margin-top:10px" data-view="pedidos">🎟️ Ver meu código</button>`
+    : n.type === 'drink' && n.canRespond ? `<button class="btn sm" style="margin-top:10px" data-drink-profile="${esc(n.data.orderId)}">${icon('user', 'sm')} Ver perfil de ${esc(n.data.fromName || 'quem enviou')}</button>`
     : n.type === 'drink' && n.response ? `<span class="chip ${n.response === 'liked' ? 'red' : ''}" style="margin-top:8px">${n.response === 'liked' ? 'Você curtiu de volta' : 'Dispensada'}</span>`
     : n.type === 'group_invite' && !n.read && n.data.invite ? `<button class="btn sm" style="margin-top:10px" data-join-invite="${esc(n.data.invite)}" data-notice="${esc(n.id)}">${icon('users', 'sm')} Entrar no grupo</button>`
     : n.type === 'group_invite' ? ''
@@ -1271,16 +1316,93 @@ async function renderWaiter() {
       <div class="grow" style="flex:1;min-width:0"><span class="chip yellow">${due ? 'Aguardando pagamento' : 'Pendente'} · ${fmtTime(o.createdAt)}</span><h3 style="margin-top:8px">${esc(o.productName)}</h3><p>Para <b style="color:var(--text)">${esc(o.toName)}</b> · de ${esc(o.fromName)}</p>${pay}</div></div>
       <div class="btn-row">${btns}</div></div>`;
   };
+  /* Duas listas com cores diferentes: amarela = a pessoa vem buscar no balcão (código, sem foto); vermelha = levar até quem recebe (com foto). */
+  const lanes = (orders, attr, pickupOn) => {
+    const pick = orders.filter(o => o.kind === 'pickup'), gifts = orders.filter(o => o.kind !== 'pickup');
+    const pickRow = o => `<div class="pick-row"><b class="pick-code">${esc(o.code)}</b><span class="grow"><b>${esc(o.productName)}</b><small>A pessoa vem buscar · ${fmtTime(o.createdAt)}</small></span><button class="btn amber sm" ${attr}="${esc(o.id)}" data-status="delivered">Entregar</button></div>`;
+    const pickLane = pickupOn || pick.length ? `<section class="lane amber"><div class="lane-head"><h3>🎟️ Retirada no balcão</h3><span class="lane-n">${pick.length}</span></div><p class="tiny">Já pago pelo app. Confira o código antes de entregar: cada código vale uma vez.</p>
+      <div class="btn-row" style="margin:10px 0"><button class="btn amber sm" data-action="redeem-scan">${icon('qr', 'sm')} Ler QR do cliente</button><button class="btn ghost sm" data-action="redeem-type">Digitar código</button></div>
+      <div class="list">${pick.map(pickRow).join('') || '<p class="tiny">Ninguém esperando no balcão.</p>'}</div></section>` : '';
+    const giftLane = `<section class="lane red"><div class="lane-head"><h3>🍹 Levar até a pessoa</h3><span class="lane-n">${gifts.length}</span></div><div class="list">${gifts.map(o => orderCard(o, attr)).join('') || empty('glass', 'Nenhum pedido pendente', 'Os novos pedidos aparecem aqui.')}</div></section>`;
+    return `<div class="lanes">${pickLane}${giftLane}</div>`;
+  };
   if (waiterToken) {
     const [r, live] = await Promise.all([rpc('waiter.publicOrders', { waiterToken }), rpc('staff.panel', { waiterToken }).catch(() => null)]);
     paintedSeq = navSeq; app.innerHTML = `<div class="shell wide bare"><header class="topbar" style="grid-template-columns:1fr auto"><div class="mid" style="justify-content:flex-start;padding-left:8px"><img class="top-emblem" src="img/logo-emblema.webp" alt="">${WORDMARK('sm')}</div><button class="btn ghost sm" data-action="refresh-waiter">${icon('refresh', 'sm')} Atualizar</button></header>
-      <main class="page">${pageHead('Equipe do bar', 'Pedidos · ' + esc(r.venue), 'Pedidos de ajuda, bebidas e enquete do DJ. Atualiza sozinho a cada 10 segundos.')}<button class="btn ghost sm" data-action="qr-live" style="margin-top:10px">${icon('qr', 'sm')} QR da entrada</button>${live ? staffHelpHtml(live.help, 'data-help-staff') : ''}<div class="list" style="margin-top:14px">${r.orders.map(o => orderCard(o, 'data-waiter-order')).join('') || empty('glass', 'Nenhum pedido pendente', 'Os novos pedidos aparecem aqui.')}</div>${live ? `<div style="margin-top:14px">${staffPollHtml(live.poll)}</div>` : ''}</main></div>`;
+      <main class="page">${pageHead('Equipe do bar', 'Pedidos · ' + esc(r.venue), 'Pedidos de ajuda, bebidas e enquete do DJ. Atualiza sozinho a cada 10 segundos.')}<button class="btn ghost sm" data-action="qr-live" style="margin-top:10px">${icon('qr', 'sm')} QR da entrada</button>${live ? staffHelpHtml(live.help, 'data-help-staff') : ''}${lanes(r.orders, 'data-waiter-order', r.modes && r.modes.pickup)}${live ? `<div style="margin-top:14px">${staffPollHtml(live.poll)}</div>` : ''}</main></div>`;
     startWaiterPolling();
     return;
   }
-  const [orders, live] = await Promise.all([rpc('waiter.orders'), rpc('staff.panel').catch(() => null)]);
-  shell(pageHead('Fila de pedidos', 'Pedidos do <em>bar</em>', 'Atualiza sozinho a cada 10 segundos.') + (live ? staffHelpHtml(live.help, 'data-help-staff') : '') + `<div class="list" style="margin-top:14px">${orders.map(o => orderCard(o, 'data-owner-order')).join('') || empty('glass', 'Tudo entregue', 'Não há pedidos pendentes agora.')}</div>`, { wide: true });
+  const [orders, live, venue] = await Promise.all([rpc('waiter.orders'), rpc('staff.panel').catch(() => null), vrpc('venue.mine').catch(() => null)]);
+  shell(pageHead('Fila de pedidos', 'Pedidos do <em>bar</em>', 'Atualiza sozinho a cada 10 segundos.') + (live ? staffHelpHtml(live.help, 'data-help-staff') : '') + lanes(orders, 'data-owner-order', venue && venue.drinkModes && venue.drinkModes.pickup), { wide: true });
   startWaiterPolling();
+}
+/* Botões do admin: liga/desliga cada modo de bebida do bar (depois de combinar com o bar). */
+function venueModesBtns(v) {
+  const m = v.modes || { delivery: true, pickup: false };
+  const b = (which, on, label) => `<button class="btn ${on ? '' : 'ghost'} sm ${which === 'pickup' && on ? 'amber' : ''}" data-vmode="${esc(v.id)}" data-which="${which}" data-on="${on ? '0' : '1'}" data-name="${esc(v.name)}" title="${on ? 'Desligar' : 'Ligar'}">${on ? icon('check', 'sm') : ''} ${label}</button>`;
+  return b('delivery', m.delivery, '🍹 Mesa') + b('pickup', m.pickup, '🎟️ Balcão');
+}
+/* Resgate no balcão: lê o QR (câmera) ou digita o código. */
+function redeemTypeSheet(tip) {
+  sheet(`<h2>🎟️ Código de retirada</h2><p class="lead">${tip ? 'Este aparelho não lê QR por aqui. Digite o código que aparece abaixo do QR, ou aponte a câmera do celular para o QR: o app abre e confere sozinho.' : 'Digite o código que aparece na tela do cliente, abaixo do QR.'}</p>
+    <form class="form" data-form="redeem"><div class="field"><label>Código</label><input name="code" required maxlength="7" placeholder="A7K-29" autocomplete="off" autocapitalize="characters" spellcheck="false" style="font-size:26px;letter-spacing:4px;text-align:center;text-transform:uppercase"></div>
+    <button class="btn amber">Conferir e entregar</button></form>`);
+  setTimeout(() => { const i = $('#lm-sheet input[name=code]'); i && i.focus(); }, 80);
+}
+const codeFromQr = raw => { raw = String(raw || '').trim(); try { const c = new URL(raw).searchParams.get('resgate'); if (c) return c; } catch (e) {} return /^[A-Za-z0-9]{3}-?[0-9]{2}$/.test(raw) ? raw : ''; };
+async function scanRedeemQr() {
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices) return redeemTypeSheet(true);
+  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); } catch (e) { return redeemTypeSheet(true); }
+  const det = new window.BarcodeDetector({ formats: ['qr_code'] });
+  const box = document.createElement('div'); box.className = 'qr-screen scan'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Ler QR de retirada');
+  box.innerHTML = `<button class="icon-btn qr-close" aria-label="Fechar">${icon('x')}</button><div class="qr-in"><h2>Aponte para o QR do cliente</h2><div class="scan-frame"><video playsinline muted autoplay></video></div><button class="btn ghost sm" data-type>Digitar código</button></div>`;
+  document.body.appendChild(box);
+  const video = box.querySelector('video'); video.srcObject = stream;
+  let done = false; const stop = () => { done = true; stream.getTracks().forEach(t => t.stop()); box.remove(); };
+  box.querySelector('.qr-close').addEventListener('click', stop);
+  box.querySelector('[data-type]').addEventListener('click', () => { stop(); redeemTypeSheet(); });
+  const tick = async () => {
+    if (done) return;
+    try { const c = await det.detect(video), code = c[0] && codeFromQr(c[0].rawValue); if (code) { stop(); try { navigator.vibrate && navigator.vibrate(60); } catch (e) {} return redeemCode(code); } } catch (e) {}
+    setTimeout(tick, 250);
+  };
+  video.addEventListener('playing', tick, { once: true });
+}
+async function redeemCode(code) {
+  const refresh = () => view === 'waiter' ? renderWaiter().catch(() => {}) : null;
+  try {
+    const r = await rpc(waiterToken ? 'waiter.publicRedeem' : 'drink.redeem', waiterToken ? { waiterToken, code } : { code });
+    await refresh();
+    sheet(`<div class="redeem-ok"><div class="redeem-ic">${icon('check', 'lg')}</div><h2>Pode entregar</h2><p class="redeem-what">${esc(r.productName)}</p><p class="lead">Código ${esc(r.code)}${r.name ? ' · ' + esc(r.name) : ''}. Já está pago pelo app e agora não vale mais.</p><button class="btn" data-action="close-sheet">OK</button></div>`);
+  } catch (e) {
+    await refresh();
+    sheet(`<div class="redeem-bad"><div class="redeem-ic">${icon('x', 'lg')}</div><h2>Não entregue</h2><p class="lead">${esc(e.message)}</p><div class="btn-row"><button class="btn ghost" data-action="redeem-type">Digitar outro código</button><button class="btn ghost" data-action="close-sheet">Fechar</button></div></div>`);
+  }
+}
+/* "Meus pedidos": o vale amarelo de retirada (QR + código) e o acompanhamento vermelho da bebida mandada. */
+async function renderOrders() {
+  const [pk, all] = await Promise.all([rpc('drink.pickups'), rpc('drink.mine')]);
+  const day = Date.now() - 12 * 3600000;
+  const open = pk.filter(o => o.status === 'pending' || o.status === 'awaiting_payment'), used = pk.filter(o => o.status === 'delivered');
+  const gifts = all.filter(o => o.kind !== 'pickup' && new Date(o.createdAt).getTime() > day && o.status !== 'cancelled' && o.status !== 'awaiting_payment');
+  const qr = u => 'https://api.qrserver.com/v1/create-qr-code/?size=480x480&margin=0&data=' + encodeURIComponent(u);
+  const ticket = o => !o.paid ? `<div class="ticket wait"><span class="eyebrow">🎟️ Retirada no balcão</span><h2>${esc(o.productName)}</h2><p class="muted">${esc(o.venue)}</p><p class="tiny" style="margin-top:8px">Aguardando o pagamento ser aprovado. O código aparece aqui assim que o Mercado Pago confirmar.</p><button class="btn ghost sm" data-view="pedidos" style="margin-top:10px">${icon('refresh', 'sm')} Atualizar</button></div>`
+    : `<div class="ticket"><span class="eyebrow">🎟️ Retirada no balcão</span><h2>${esc(o.productName)}</h2><p class="muted">${esc(o.venue)}</p>
+      <div class="ticket-qr"><img src="${esc(qr(o.redeemUrl))}" alt="QR de retirada"></div><div class="ticket-code">${esc(o.code)}</div>
+      <ul class="ticket-facts"><li>${icon('check', 'xs')} Já está pago: não pague de novo no caixa</li><li>⏱ Vale até o fim da noite</li><li>👤 Mostre só no balcão: o código vale uma vez</li></ul></div>`;
+  const steps = o => {
+    const paid = o.paid || o.method !== 'caixa', done = o.status === 'delivered';
+    const st = (on, txt) => `<li class="${on ? 'on' : ''}">${on ? icon('check', 'xs') : '<i></i>'} ${txt}</li>`;
+    if (o.status === 'not_found') return `<span class="chip">O garçom não encontrou ${esc(o.toName)}</span>`;
+    if (o.status === 'unpaid') return `<span class="chip">Cancelado: não foi pago no caixa</span>`;
+    return `<ul class="gift-steps">${st(paid, o.method === 'caixa' ? (paid ? 'Pago no caixa' : 'Pague no caixa para o bar preparar') : 'Pagamento confirmado')}${st(paid, 'Garçom preparando e levando')}${st(done, 'Entregue para ' + esc(o.toName))}</ul>`;
+  };
+  const giftCard = o => `<div class="gift-track"><span class="eyebrow">🍹 Entrega na mesa</span><div class="dgift-to">${o.toPhoto ? `<img src="${esc(o.toPhoto)}" alt="">` : `<span class="item-ic">${icon('user')}</span>`}<span><b>${esc(o.productName)} para ${esc(o.toName)}</b><small>${esc(o.venue)} · ${fmtTime(o.createdAt)}</small></span></div>${steps(o)}${o.status === 'pending' ? `<p class="tiny" style="margin-top:8px">🪑 Pode ficar onde está. O aviso de entrega chega aqui.</p>` : ''}</div>`;
+  shell(pageHead('Bebidas', 'Meus <em>pedidos</em>', 'Retiradas no balcão e bebidas que você mandou hoje.') +
+    `<div class="orders">${open.map(ticket).join('')}${gifts.map(giftCard).join('')}
+      ${!open.length && !gifts.length ? empty('glass', 'Nenhum pedido hoje', 'Quando você pedir uma bebida, ela aparece aqui.') : ''}
+      ${used.length ? `<div class="card"><h3>Já retiradas</h3><div class="list" style="margin-top:8px">${used.map(o => `<div class="item"><span class="item-ic">${icon('check')}</span><span class="grow"><b>${esc(o.productName)}</b><small>${esc(o.venue)} · retirada às ${fmtTime(o.redeemedAt)}</small></span></div>`).join('')}</div></div>` : ''}</div>`);
 }
 const SUP_ST = { open: ['aberto', 'yellow'], answered: ['respondido', 'green'], closed: ['encerrado', ''] };
 function adminTicketHtml(t) {
@@ -1342,7 +1464,7 @@ async function renderAdmin() {
       <div class="stats"><div class="stat"><b>${fin.totals.delivered}</b><span>Bebidas entregues</span></div><div class="stat"><b>${R(fin.totals.salesCents)}</b><span>Vendido pelo app</span></div><div class="stat hot"><b>${R(fin.totals.feeCents)}</b><span>Nossa parte</span></div><div class="stat"><b>${R(fin.totals.refundCents)}</b><span>A devolver a clientes</span></div></div>
       <div class="table-wrap" style="margin-top:12px"><table class="table"><thead><tr><th>Bar</th><th>Entregues</th><th>Nossa parte</th><th>Pago no app: repassar ao bar</th><th>No caixa: o bar nos deve</th><th>Saldo</th></tr></thead><tbody>${fin.venues.map(v => `<tr><td>${esc(v.name)}</td><td>${v.delivered}</td><td>${R(v.feeCents)}</td><td>${R(v.appBarCents)}</td><td>${R(v.counterFeeCents)}</td><td><b style="color:${v.balanceCents >= 0 ? 'var(--green)' : 'var(--red)'}">${v.balanceCents >= 0 ? 'Bar nos paga ' : 'Pagamos ao bar '}${R(Math.abs(v.balanceCents))}</b></td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nenhuma bebida entregue ainda.</td></tr>'}</tbody></table></div>
       <details style="margin-top:12px"><summary class="tiny" style="cursor:pointer">Últimos pedidos (${fin.orders.length})</summary><div class="table-wrap" style="margin-top:8px"><table class="table"><thead><tr><th>Data</th><th>Bar</th><th>Bebida</th><th>Preço do bar</th><th>Nossa parte</th><th>Cliente pagou</th><th>Pagamento</th><th>Status</th></tr></thead><tbody>${fin.orders.slice(0, 100).map(o => `<tr><td>${fmtDate(o.createdAt)}</td><td>${esc(o.venue)}</td><td>${esc(o.product)}</td><td>${R(o.barCents)}</td><td>${R(o.feeCents)}</td><td>${R(o.totalCents)}</td><td>${PAY[o.method] || esc(o.method)}${o.method !== 'caixa' ? (o.paid ? ' · pago' : ' · pendente') : ''}</td><td>${ST[o.status] || esc(o.status)}</td></tr>`).join('')}</tbody></table></div></details></div>
-    <div class="card"><h3>Estabelecimentos</h3><div class="table-wrap"><table class="table"><thead><tr><th>Bar</th><th>Local</th><th>Status</th><th></th></tr></thead><tbody>${venues.map(v => `<tr><td>${esc(v.name)}${v.flagged ? ` <span class="chip red" title="Nome ou descrição com palavrão">Nome impróprio</span>` : ''}</td><td>${esc(v.city)} - ${esc(v.state)}</td><td>${st(v.status)}</td><td style="white-space:nowrap">${v.status === 'pending' ? `<button class="btn sm" data-admin-venue="${esc(v.id)}" data-status="approved">Aprovar</button><button class="btn danger sm" data-admin-venue="${esc(v.id)}" data-status="rejected">Rejeitar</button>` : v.status === 'approved' ? `<button class="btn danger sm" data-admin-venue="${esc(v.id)}" data-status="hidden" data-name="${esc(v.name)}">${icon('eye', 'sm')} Ocultar</button>` : v.status === 'hidden' ? `<button class="btn sm" data-admin-venue="${esc(v.id)}" data-status="approved">${icon('refresh', 'sm')} Restaurar</button>` : v.status === 'rejected' ? `<button class="btn ghost sm" data-admin-venue="${esc(v.id)}" data-status="approved">Aprovar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nenhum cadastro.</td></tr>'}</tbody></table></div></div>
+    <div class="card"><h3>Estabelecimentos</h3><div class="table-wrap"><table class="table"><thead><tr><th>Bar</th><th>Local</th><th>Status</th><th>Bebidas pelo app</th><th></th></tr></thead><tbody>${venues.map(v => `<tr><td>${esc(v.name)}${v.flagged ? ` <span class="chip red" title="Nome ou descrição com palavrão">Nome impróprio</span>` : ''}</td><td>${esc(v.city)} - ${esc(v.state)}</td><td>${st(v.status)}</td><td style="white-space:nowrap">${venueModesBtns(v)}</td><td style="white-space:nowrap">${v.status === 'pending' ? `<button class="btn sm" data-admin-venue="${esc(v.id)}" data-status="approved">Aprovar</button><button class="btn danger sm" data-admin-venue="${esc(v.id)}" data-status="rejected">Rejeitar</button>` : v.status === 'approved' ? `<button class="btn danger sm" data-admin-venue="${esc(v.id)}" data-status="hidden" data-name="${esc(v.name)}">${icon('eye', 'sm')} Ocultar</button>` : v.status === 'hidden' ? `<button class="btn sm" data-admin-venue="${esc(v.id)}" data-status="approved">${icon('refresh', 'sm')} Restaurar</button>` : v.status === 'rejected' ? `<button class="btn ghost sm" data-admin-venue="${esc(v.id)}" data-status="approved">Aprovar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nenhum cadastro.</td></tr>'}</tbody></table></div></div>
     <div class="card"><h3>Denúncias</h3><div class="list" style="margin-top:8px">${reports.map(r => `<div class="item" style="flex-wrap:wrap"><span class="item-ic">${icon('flag')}</span><span class="grow"><b>${esc(r.reason)} · ${esc(r.targetName || 'conta')}</b><small style="white-space:normal">Denunciado por ${esc(firstName(r.reporterName) || 'alguém')} · ${esc(r.details || 'Sem detalhes')} · ${fmtDate(r.createdAt)}</small></span>${r.status === 'open' ? `<button class="btn sm" data-report-open="${esc(r.id)}">${icon('eye', 'sm')} Analisar</button>` : `<span class="chip ${r.status === 'resolved' ? 'red' : ''}">${{ warn: 'avisado', suspend: 'suspenso', dismiss: 'descartada' }[r.action] || esc(r.status)}</span>`}</div>`).join('') || '<p class="tiny">Nenhuma denúncia.</p>'}</div></div>
     <div class="card"><h3>Contas</h3><div class="table-wrap"><table class="table"><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Status</th><th></th></tr></thead><tbody>${users.map(u => `<tr><td>${esc(u.name)}${u.flagged ? ` <span class="chip red" title="Nome ou bio com palavrão ou duplo sentido">Nome impróprio</span>` : ''}</td><td class="break">${esc(u.email)}</td><td>${esc(u.role)}</td><td>${esc(u.status)}</td><td>${u.role !== 'admin' && u.status !== 'deleted' ? `<button class="btn ${u.status === 'active' ? 'danger' : 'ghost'} sm" data-admin-user="${esc(u.id)}" data-status="${u.status === 'active' ? 'suspended' : 'active'}">${u.status === 'active' ? 'Suspender' : 'Reativar'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`, { wide: true });
 }
@@ -1530,6 +1652,9 @@ async function loginComplete(data) {
 async function enterApp() {
   if (payReturn) setTimeout(() => toast(payReturn.status === 'approved' ? 'Pagamento aprovado! O bar já recebeu o pedido.' : payReturn.status === 'rejected' || payReturn.status === 'null' ? 'O pagamento não foi concluído. A bebida não foi enviada.' : 'Pagamento em análise. Assim que for aprovado, o bar recebe o pedido.', payReturn.status === 'rejected' || payReturn.status === 'null'), 600);
   if (await joinPendingGroup()) return;
+  if (plusReturn) setTimeout(() => toast('Assinatura enviada! O Plus entra assim que o Mercado Pago aprovar a primeira cobrança.'), 600);
+  if (payReturn && uiRole() === 'client') { await renderView('pedidos'); warmTabs(); return; }
+  if (boot.resgate) { if (uiRole() === 'owner' || uiRole() === 'admin') { await renderView('waiter'); return redeemCode(boot.resgate); } setTimeout(() => toast('Este QR é para o bar ler na hora de entregar a bebida.'), 600); }
   await renderView(uiRole() === 'owner' ? 'bar' : uiRole() === 'admin' ? 'admin' : 'home');
   if (boot.venueId && boot.qrToken) await autoCheckin();
   warmTabs();
@@ -1557,7 +1682,7 @@ function comingSoon() {
 }
 async function init() {
   if (!HAS_GAS && !CFG.API_URL) return comingSoon();
-  if (waiterToken) { view = 'waiter'; try { return await renderWaiter(); } catch (e) { return fatal(e.message); } }
+  if (waiterToken) { view = 'waiter'; try { await renderWaiter(); if (boot.resgate) redeemCode(boot.resgate); return; } catch (e) { return fatal(e.message); } }
   splash();
   const minSplash = new Promise(r => setTimeout(r, 900));
   if (token) {
@@ -1598,6 +1723,8 @@ app.addEventListener('click', async e => {
     if (b.dataset.venue) { currentVenue = b.dataset.venue; return await renderView('venue'); }
     if (b.dataset.chat) { activeMatch = b.dataset.chat; $('.match-screen')?.remove(); return await renderView('chat'); }
     if (b.dataset.drinkProfile) return withBusy(b, () => drinkProfileSheet(b.dataset.drinkProfile));
+    if (b.dataset.drinkMode) return drinkFormSync(b.closest('form'), b.dataset.drinkMode);
+    if (b.dataset.vmode) return withBusy(b, async () => { const m = await rpc('admin.venueModes', { venueId: b.dataset.vmode, [b.dataset.which]: b.dataset.on === '1' }); toast(`${b.dataset.name}: entrega na mesa ${m.delivery ? 'ligada' : 'desligada'}, retirada no balcão ${m.pickup ? 'ligada' : 'desligada'}.`); return renderAdmin(); });
     if (b.dataset.inviteUser) return withBusy(b, async () => { const r = await rpc('group.invite', { groupId: activeGroup, userId: b.dataset.inviteUser }); b.textContent = 'Convidado'; b.disabled = true; b.classList.add('ghost'); toast('Convite enviado para ' + r.name + '.'); });
     if (b.dataset.joinInvite) return withBusy(b, async () => { const g = await rpc('group.join', { invite: b.dataset.joinInvite }); if (b.dataset.notice) { try { await rpc('notification.read', { notificationId: b.dataset.notice }); } catch (err) {} } activeGroup = g.id; toast('Você entrou no grupo ' + g.name + '.'); return renderView('group'); });
     if (b.dataset.group) { activeGroup = b.dataset.group; $('.match-screen')?.remove(); closeSheet(); return await renderView('group'); }
@@ -1633,12 +1760,17 @@ app.addEventListener('click', async e => {
         case 'swipe-right': closeSheet(); return swipe('right');
         case 'swipe-super': closeSheet(); return swipe('super');
         case 'person-info': return personInfo();
-        case 'send-drink': closeSheet(); return withBusy(b, sendDrinkUi);
+        case 'send-drink': closeSheet(); return withBusy(b, () => sendDrinkUi(false));
+        case 'drink-for-me': closeSheet(); return withBusy(b, () => sendDrinkUi(true));
+        case 'redeem-scan': return scanRedeemQr();
+        case 'redeem-type': return redeemTypeSheet();
         case 'close-match': $('.match-screen')?.remove(); return renderDeck();
         case 'night-photo': return nightPhotoSheet();
         case 'cookie-prefs': return consentBanner(true);
         case 'delete-account': return sheet(`<h2>Excluir conta</h2><p class="lead">Seus dados de identificação serão anonimizados. Mensagens e registros mínimos podem ser mantidos por segurança. Isso não pode ser desfeito.</p><form class="form" data-form="delete-account"><div class="field"><label>Digite EXCLUIR para confirmar</label><input name="confirm" required autocomplete="off"></div><button class="btn danger">Excluir minha conta</button></form>`);
         case 'qr-live': return qrScreen();
+        case 'sub-plus': { b.disabled = true; try { const r = await rpc('billing.plusSubscribe'); if (!r.url) throw new Error('Checkout não retornado.'); window.location.href = r.url; } finally { b.disabled = false; } return; }
+        case 'cancel-plus-sub': { if (!(await ask('Cancelar a renovação?', 'O cartão não será mais cobrado. Seu Plus continua até o fim dos dias já pagos.', 'Cancelar renovação', true))) return; await rpc('billing.plusCancel'); viewCache.delete(cacheKey('billing.credits', {})); toast('Renovação cancelada. O Plus vale até o fim dos dias pagos.'); return renderPlus(); }
         case 'buy-plus': { b.disabled = true; try { const r = await rpc('billing.buyPlus'); if (!r.url) throw new Error('Checkout não retornado.'); window.location.href = r.url; } finally { b.disabled = false; } return; }
         case 'buy-likes': { b.disabled = true; try { const r = await rpc('billing.buyLikes'); if (!r.url) throw new Error('Checkout não retornado.'); window.location.href = r.url; } finally { b.disabled = false; } return; }
         case 'qr-mode': return withBusy(b, async () => { const on = b.dataset.on === '1'; if (on && !(await ask('Exigir o QR da tela?', 'O QR impresso para de funcionar. O check-in só vai funcionar com o QR da tela, que muda a cada 5 minutos. Deixe a tela ligada na entrada.', 'Exigir QR da tela'))) return; const r = await rpc('venue.qrMode', { dynamicOnly: on }); const box = $('#qr-dyn'); if (box) box.outerHTML = qrDynHtml(Object.assign(await rpc('venue.qrLive'), r)); toast(on ? 'Agora só o QR da tela vale para o check-in.' : 'O QR impresso voltou a valer.'); });
@@ -1730,7 +1862,10 @@ app.addEventListener('submit', async e => {
       case 'review': await rpc('review.save', b); toast('Avaliação enviada.'); return renderVenue();
       case 'report': await rpc('social.report', b); closeSheet(); return toast('Denúncia enviada para análise.');
       case 'sup-reply': await rpc('admin.supportReply', { ticketId: b.ticketId, reply: b.reply, close: f.close.checked }); closeSheet(); toast('Resposta enviada.'); return renderAdmin();
-      case 'send-drink': { const r = await rpc('drink.send', b); if (r.payUrl) { toast('Abrindo o pagamento…'); location.href = r.payUrl; return; } swiped.add(b.toId); closeSheet(); toast(`Bebida enviada! Pague ${money(r.totalCents / 100)} no caixa.`); discoverIndex++; return renderDeck(); }
+      case 'send-drink': {
+        if (b.mode === 'pickup') { const r = await rpc('drink.pickup', { productId: b.productId, payment: b.payment }); toast('Abrindo o pagamento…'); location.href = r.payUrl; return; }
+        const r = await rpc('drink.send', b); if (r.payUrl) { toast('Abrindo o pagamento…'); location.href = r.payUrl; return; } swiped.add(b.toId); closeSheet(); toast(`Bebida enviada! Pague ${money(r.totalCents / 100)} no caixa.`); discoverIndex++; return renderDeck(); }
+      case 'redeem': { closeSheet(); return redeemCode(b.code); }
       case 'night-photo': {
         if (!f.photo.files[0]) throw new Error('Selecione uma imagem.');
         await rpc('checkin.photo', { photoData: f.photo.cropped || await uploadData(f.photo.files[0], 1000) });
@@ -1775,6 +1910,7 @@ app.addEventListener('submit', async e => {
 /* Pré-visualização de imagem e máscara de CPF */
 app.addEventListener('change', e => {
   const input = e.target;
+  if (input.name === 'productId' && input.closest('.drink-form')) return drinkFormSync(input.closest('.drink-form'));
   if (input.type === 'file' && input.files && input.files[0] && input.hasAttribute('data-preview')) {
     const target = input.dataset.preview ? $(input.dataset.preview) : input.closest('.file-drop');
     const show = src => { if (!target) return; if (target.classList.contains('avatar')) target.innerHTML = ''; target.querySelector('img')?.remove(); const img = document.createElement('img'); img.src = src; img.alt = ''; target.prepend(img); };
