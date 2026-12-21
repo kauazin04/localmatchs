@@ -557,7 +557,7 @@ async function sendDrinkUi() {
 }
 function nightPhotoSheet() {
   sheet(`<h2>Foto da noite</h2><p class="lead">Só aparece para quem está com check-in ativo neste mesmo bar. Some quando seu check-in termina.</p>
-    <form class="form" data-form="night-photo"><label class="file-drop">${icon('camera', 'lg')}<span>Toque para tirar ou escolher uma foto</span><input name="photo" type="file" accept="image/*" capture="user" required data-preview></label>
+    <form class="form" data-form="night-photo"><label class="file-drop">${icon('camera', 'lg')}<span>Toque para tirar ou escolher uma foto</span><input name="photo" type="file" accept="image/*" capture="user" required data-preview data-crop="night"></label>
     <button class="btn">Publicar foto</button></form>`);
 }
 
@@ -800,7 +800,7 @@ async function renderProfile() {
       ${install}
     </div></div>
     <div class="section" id="prefs"><h2>Preferências</h2><div class="card"><form class="form" data-form="profile">
-      <input id="pf-photo" name="photo" type="file" accept="image/*" hidden data-preview="#profile-preview">
+      <input id="pf-photo" name="photo" type="file" accept="image/*" hidden data-preview="#profile-preview" data-crop="profile">
       <div class="grid2">
         <div class="field"><label>Eu sou</label><select name="gender" required><option value="">Selecione</option>${GENDERS.map(g => `<option ${u.gender === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
         <div class="field"><label>Quero conhecer</label><select name="interest" required><option value="">Selecione</option>${INTERESTS.map(([v, l]) => `<option value="${v}" ${u.interest === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
@@ -1077,7 +1077,7 @@ async function renderBar() {
         <button class="btn" data-action="subscribe">Assinar / atualizar</button>${v.subscriptionId ? `<button class="btn danger" data-action="cancel-subscription">Cancelar assinatura</button>` : ''}</div>
     </div>
     <div class="card" style="margin-top:14px"><h3>Fotos do bar · ${(v.photos || []).length}/12</h3>
-      <form class="form" data-form="venue-photo"><label class="file-drop" style="min-height:110px">${icon('image', 'lg')}<span>Adicionar foto</span><input type="file" name="photo" accept="image/*" required data-preview></label><button class="btn ghost">Enviar foto</button></form>
+      <form class="form" data-form="venue-photo"><label class="file-drop" style="min-height:110px">${icon('image', 'lg')}<span>Adicionar foto</span><input type="file" name="photo" accept="image/*" required data-preview data-crop="venue"></label><button class="btn ghost">Enviar foto</button></form>
       <div class="photo-grid">${(v.photos || []).map((ph, i) => `<figure><img src="${esc(ph)}" alt=""><button class="icon-btn" data-remove-venue-photo="${i}" aria-label="Remover">${icon('trash', 'sm')}</button></figure>`).join('')}</div></div>`, { wide: true });
 }
 const ORDER_TOAST = { paid: 'Pagamento confirmado. Pode preparar.', unpaid: 'Pedido cancelado por falta de pagamento.', delivered: 'Entrega registrada.', not_found: 'Pedido marcado: pessoa não encontrada.' };
@@ -1294,6 +1294,81 @@ function uploadData(file, max = 1000) {
     reader.readAsDataURL(file);
   });
 }
+/* Ajuste da foto antes de enviar: arrastar para enquadrar e zoom. Devolve a foto já recortada (JPEG) ou null se cancelar. */
+const CROP = { profile: { aspect: 3 / 4, max: 900, round: true }, night: { aspect: 3 / 4, max: 1000, round: false }, venue: { aspect: 3 / 2, max: 1200, round: false } };
+function cropImage(file, opt) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Não foi possível ler a imagem.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Imagem inválida.'));
+      img.onload = () => openCropper(img, opt, resolve);
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+function openCropper(img, opt, done) {
+  document.getElementById('lm-crop')?.remove();
+  const box = document.createElement('div');
+  box.className = 'crop-screen'; box.id = 'lm-crop';
+  box.innerHTML = `<div class="crop-in"><h2>Ajustar foto</h2><p class="tiny">Arraste para enquadrar. Use o controle para aproximar.</p>
+    <div class="crop-frame" style="aspect-ratio:${opt.aspect}"><img alt="" draggable="false">${opt.round ? '<span class="crop-ring"></span>' : ''}</div>
+    <label class="crop-zoom">${icon('image', 'sm')}<input type="range" min="1" max="4" step="0.01" value="1" aria-label="Zoom"></label>
+    <div class="row"><button class="btn ghost" data-crop="cancel">Cancelar</button><button class="btn" data-crop="ok">Usar foto</button></div></div>`;
+  document.body.appendChild(box);
+  const frame = box.querySelector('.crop-frame'), pic = frame.querySelector('img'), range = box.querySelector('input');
+  pic.src = img.src;
+  let zoom = 1, cx = .5, cy = .5; // centro visível, em fração da imagem
+  const dims = () => {
+    const fw = frame.clientWidth, fh = frame.clientHeight;
+    const base = Math.max(fw / img.width, fh / img.height), sc = base * zoom;
+    return { fw, fh, sc, w: img.width * sc, h: img.height * sc };
+  };
+  const clamp = () => {
+    const d = dims();
+    const hx = d.fw / d.w / 2, hy = d.fh / d.h / 2;
+    cx = Math.min(1 - hx, Math.max(hx, cx)); cy = Math.min(1 - hy, Math.max(hy, cy));
+    return d;
+  };
+  const paint = () => {
+    const d = clamp();
+    pic.style.width = d.w + 'px'; pic.style.height = d.h + 'px';
+    pic.style.transform = `translate(${d.fw / 2 - cx * d.w}px,${d.fh / 2 - cy * d.h}px)`;
+  };
+  const pts = new Map(); let pinch = 0;
+  frame.addEventListener('pointerdown', e => { frame.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
+  frame.addEventListener('pointermove', e => {
+    const prev = pts.get(e.pointerId); if (!prev) return;
+    const cur = { x: e.clientX, y: e.clientY };
+    if (pts.size === 2) {
+      const other = [...pts.entries()].find(([k]) => k !== e.pointerId)[1];
+      const dist = Math.hypot(cur.x - other.x, cur.y - other.y), was = Math.hypot(prev.x - other.x, prev.y - other.y);
+      if (was) { zoom = Math.min(4, Math.max(1, zoom * dist / was)); range.value = zoom; }
+    } else {
+      const d = dims(); cx -= (cur.x - prev.x) / d.w; cy -= (cur.y - prev.y) / d.h;
+    }
+    pts.set(e.pointerId, cur); paint();
+  });
+  const up = e => pts.delete(e.pointerId);
+  frame.addEventListener('pointerup', up); frame.addEventListener('pointercancel', up);
+  frame.addEventListener('wheel', e => { e.preventDefault(); zoom = Math.min(4, Math.max(1, zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08))); range.value = zoom; paint(); }, { passive: false });
+  range.addEventListener('input', () => { zoom = +range.value; paint(); });
+  const onResize = () => paint(); window.addEventListener('resize', onResize);
+  const close = val => { window.removeEventListener('resize', onResize); box.remove(); done(val); };
+  box.addEventListener('click', e => {
+    const b = e.target.closest('[data-crop]'); if (!b) return;
+    if (b.dataset.crop === 'cancel') return close(null);
+    const d = dims();
+    const sw = d.fw / d.sc, sh = d.fh / d.sc, sx = cx * img.width - sw / 2, sy = cy * img.height - sh / 2;
+    const k = Math.min(1, opt.max / Math.max(sw, sh)), outW = Math.round(sw * k), outH = Math.round(sh * k);
+    const c = document.createElement('canvas'); c.width = outW; c.height = outH;
+    c.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+    close(c.toDataURL('image/jpeg', .84));
+  });
+  requestAnimationFrame(paint);
+}
 const formObj = form => Object.fromEntries(new FormData(form).entries());
 /** Cadastro novo (ou login de quem ainda não confirmou o e-mail): vai para a tela do código. */
 function afterAuth(data) {
@@ -1492,7 +1567,7 @@ app.addEventListener('submit', async e => {
       case 'forgot': await rpc('auth.requestReset', { email: b.email }); authMode = 'reset'; authRender(); return toast('Se o e-mail estiver cadastrado, o código chega em instantes.');
       case 'reset': await rpc('auth.resetPassword', b); authMode = 'login'; authRender(); return toast('Senha alterada. Entre com a nova senha.');
       case 'profile': {
-        const photoData = f.photo.files[0] ? await uploadData(f.photo.files[0], 900) : '';
+        const photoData = f.photo.files[0] ? (f.photo.cropped || await uploadData(f.photo.files[0], 900)) : '';
         const { photo, ...data } = b;
         const d = await rpc('profile.save', Object.assign(data, { photoData }));
         me = Object.assign(me, d); toast('Perfil atualizado.'); return renderProfile();
@@ -1506,7 +1581,7 @@ app.addEventListener('submit', async e => {
       case 'send-drink': { const r = await rpc('drink.send', b); if (r.payUrl) { toast('Abrindo o pagamento…'); location.href = r.payUrl; return; } swiped.add(b.toId); closeSheet(); toast(`Bebida enviada! Pague ${money(r.totalCents / 100)} no caixa.`); discoverIndex++; return renderDeck(); }
       case 'night-photo': {
         if (!f.photo.files[0]) throw new Error('Selecione uma imagem.');
-        await rpc('checkin.photo', { photoData: await uploadData(f.photo.files[0], 1000) });
+        await rpc('checkin.photo', { photoData: f.photo.cropped || await uploadData(f.photo.files[0], 1000) });
         closeSheet(); toast('Foto da noite publicada.'); return renderView('home');
       }
       case 'delete-account': await rpc('profile.delete', { confirm: b.confirm }); closeSheet(); forceLogout(); return toast('Conta excluída.');
@@ -1532,7 +1607,7 @@ app.addEventListener('submit', async e => {
       }
       case 'apply-venue': await rpc('venue.apply', b); toast('Cadastro enviado para aprovação.'); return renderBar();
       case 'save-venue': await rpc('venue.save', b); toast('Dados do bar salvos.'); return renderBar();
-      case 'venue-photo': if (!f.photo.files[0]) throw new Error('Selecione uma foto.'); await rpc('venue.photo.add', { photoData: await uploadData(f.photo.files[0], 1200) }); toast('Foto adicionada.'); return renderBar();
+      case 'venue-photo': if (!f.photo.files[0]) throw new Error('Selecione uma foto.'); await rpc('venue.photo.add', { photoData: f.photo.cropped || await uploadData(f.photo.files[0], 1200) }); toast('Foto adicionada.'); return renderBar();
       case 'menu-category': await rpc('menu.category', b); toast('Categoria adicionada.'); return renderBar();
       case 'menu-product': await rpc('menu.product', Object.assign({}, b, { productId: b.productId || '', sendable: f.sendable.checked, soldOut: f.soldOut.checked, active: f.active.checked })); toast('Produto salvo.'); return renderBar();
       case 'buy-credits': { const r = await rpc('billing.buyCredits', { quantity: b.quantity }); if (!r.url) throw new Error('Checkout não retornado.'); window.location.href = r.url; return; }
@@ -1550,8 +1625,17 @@ app.addEventListener('change', e => {
   const input = e.target;
   if (input.type === 'file' && input.files && input.files[0] && input.hasAttribute('data-preview')) {
     const target = input.dataset.preview ? $(input.dataset.preview) : input.closest('.file-drop');
+    const show = src => { if (!target) return; if (target.classList.contains('avatar')) target.innerHTML = ''; target.querySelector('img')?.remove(); const img = document.createElement('img'); img.src = src; img.alt = ''; target.prepend(img); };
+    input.cropped = '';
+    if (input.dataset.crop && CROP[input.dataset.crop]) {
+      cropImage(input.files[0], CROP[input.dataset.crop]).then(data => {
+        if (!data) { input.value = ''; return; }
+        input.cropped = data; show(data);
+      }).catch(err => { input.value = ''; toast(err.message); });
+      return;
+    }
     const reader = new FileReader();
-    reader.onload = () => { if (!target) return; if (target.classList.contains('avatar')) target.innerHTML = ''; target.querySelector('img')?.remove(); const img = document.createElement('img'); img.src = reader.result; img.alt = ''; target.prepend(img); };
+    reader.onload = () => show(reader.result);
     reader.readAsDataURL(input.files[0]);
   }
 });
