@@ -27,7 +27,7 @@ let token = localStorage.getItem('lm_token') || '';
 let me = null, view = 'home', authMode = 'login', verifyEmail = '';
 let currentVenue = null, checkin = null, discovery = [], discoverIndex = 0, swipeBusy = false;
 let likesLeft = null; // curtidas comuns que ainda restam hoje (null = o servidor ainda não disse)
-let likesInfo = null; // { likesPerDay, freeLikesLeft, extraLikes, likesResetAt } para o contador de 24h em cima do baralho
+let likesInfo = null, likedMe = null; // { likesPerDay, freeLikesLeft, extraLikes, likesResetAt } para o contador de 24h em cima do baralho
 const swiped = new Set(); // perfis já avaliados nesta sessão (o deck em cache não os mostra de novo)
 let activeMatch = null, chatPerson = null, chatEndsAt = 0;
 let activeGroup = null, currentGroup = null, groupInvite = null, groupChat = null, groupDeck = [], groupDeckIdx = 0;
@@ -124,7 +124,7 @@ function toast(msg, error = false) {
  * API: google.script.run (dentro do Apps Script) ou fetch (PWA hospedado)
  * ========================================================================= */
 /* Leituras que não mudam nada no servidor. Qualquer outra ação, quando dá certo, invalida o cache. */
-const READS = new Set(['app.home', 'checkin.mine', 'discover.list', 'venue.list', 'venue.public', 'venue.mine', 'venue.qr', 'social.matches', 'chat.messages', 'group.mine', 'group.get', 'group.discover', 'group.messages', 'group.matchFriends', 'auth.me', 'billing.credits', 'notification.list', 'drink.sendable', 'drink.sender', 'waiter.orders', 'waiter.publicOrders', 'menu.owner', 'admin.overview', 'admin.venues', 'admin.reports', 'admin.users', 'admin.finance', 'admin.support', 'admin.reportContext', 'support.mine', 'drink.mine', 'staff.panel', 'help.mine', 'night.recap']);
+const READS = new Set(['app.home', 'checkin.mine', 'discover.list', 'venue.list', 'venue.public', 'venue.mine', 'venue.qr', 'social.matches', 'chat.messages', 'group.mine', 'group.get', 'group.discover', 'group.messages', 'group.matchFriends', 'auth.me', 'billing.credits', 'social.likedMe', 'notification.list', 'drink.sendable', 'drink.sender', 'waiter.orders', 'waiter.publicOrders', 'menu.owner', 'admin.overview', 'admin.venues', 'admin.reports', 'admin.users', 'admin.finance', 'admin.support', 'admin.reportContext', 'support.mine', 'drink.mine', 'staff.panel', 'help.mine', 'night.recap']);
 /* O que cada tipo de ação pode ter mudado (além do próprio domínio). */
 const TOUCHES = { social: ['chat', 'notification'], drink: ['social', 'notification', 'chat'], checkin: ['venue', 'auth', 'discover'], menu: ['venue', 'drink'], waiter: ['venue', 'admin'], profile: ['auth'], billing: ['auth'], review: ['venue'], group: ['notification', 'venue'], venue: ['menu', 'admin', 'drink'], admin: ['venue', 'notification', 'support'], support: ['admin', 'notification'], chat: ['social'], notification: ['drink'], help: ['checkin', 'staff', 'notification'], notice: ['staff', 'checkin', 'notification'], poll: ['staff', 'checkin', 'notification'] };
 const viewCache = new Map();
@@ -332,6 +332,7 @@ function shell(body, opts = {}) {
     ? `<header class="topbar"><button class="icon-btn" data-view="notifications" aria-label="Avisos">${icon('bell')}${unread ? '<span class="dot-badge"></span>' : ''}</button><div class="mid"><img class="top-emblem" src="img/logo-emblema.webp" alt="LOCALMATCH’S"></div><div class="top-right"><button class="icon-btn sup-top" data-sup-open aria-label="Ajuda e suporte">${icon('chat')}</button><button class="icon-btn" data-view="profile" aria-label="Preferências">${icon('sliders')}</button></div></header>`
     : `<header class="topbar" style="grid-template-columns:1fr 44px"><div class="mid" style="justify-content:flex-start;padding-left:8px"><img class="top-emblem" src="img/logo-emblema.webp" alt="">${WORDMARK('sm')}</div><button class="icon-btn" data-action="logout" aria-label="Sair">${icon('logout')}</button></header>`;
   const tabbar = `<nav class="tabbar" aria-label="Navegação principal">${tabs().map(([v, l, i]) => `<button data-view="${v}" class="${active === v ? 'on' : ''}" aria-current="${active === v ? 'page' : 'false'}">${icon(i)}<span>${l}</span>${v === 'notifications' && unread ? '<span class="dot-badge"></span>' : ''}</button>`).join('')}</nav>`;
+  document.body.classList.toggle('is-plus', !!(me && me.plus));
   app.innerHTML = `<div class="shell ${opts.wide || !client ? 'wide' : ''}">${header}<main class="page">${body}</main></div>${tabbar}${supportFab()}`;
   if (!opts.skeleton) paintedSeq = navSeq;
   window.scrollTo(0, 0);
@@ -372,7 +373,7 @@ async function renderView(v) {
   closeSheet();
   view = v;
   if (!me) return authRender();
-  const routes = { home: renderHome, discover: renderHome, venues: renderVenues, venue: renderVenue, matches: renderMatches, chat: renderChat, profile: renderProfile, drinks: renderNotifications, groups: renderGroups, group: renderGroup, gdeck: renderGroupDeck, gchat: renderGroupChat, bar: renderBar, waiter: renderWaiter, admin: renderAdmin, credits: renderCredits, notifications: renderNotifications };
+  const routes = { home: renderHome, discover: renderHome, venues: renderVenues, venue: renderVenue, matches: renderMatches, chat: renderChat, profile: renderProfile, drinks: renderNotifications, groups: renderGroups, group: renderGroup, gdeck: renderGroupDeck, gchat: renderGroupChat, bar: renderBar, waiter: renderWaiter, admin: renderAdmin, credits: renderCredits, plus: renderPlus, notifications: renderNotifications };
   const seq = ++navSeq;
   // Se os dados não estiverem em cache, mostra a aba nova na hora com a tela provisória.
   setTimeout(() => { if (seq === navSeq && paintedSeq !== seq && me) shell(SKELETON, { skeleton: true, wide: uiRole() !== 'client' }); }, 40);
@@ -407,10 +408,18 @@ async function renderHome() {
   const preDeck = takePre('discover');
   if (preDeck) viewCache.set(cacheKey('discover.list', {}), { data: preDeck, t: Date.now() });
   likesLeft = null; loadLikesInfo();
+  const likedP = vrpc('social.likedMe', {}, { refresh: true }).catch(() => null);
   try { discovery = (preDeck || await vrpc('discover.list', {}, { refresh: false })).filter(x => !swiped.has(x.id)); discoverIndex = 0; }
   catch (err) {
     if (/foto da noite/i.test(err.message)) { checkin.nightPhoto = ''; return renderHome(); }
     throw err;
+  }
+  likedMe = await likedP;
+  if (likedMe && likedMe.plus && likedMe.people.length) {
+    // Plus: quem já curtiu você aparece primeiro no baralho, com o selo "Curtiu você".
+    const ids = new Set(likedMe.people.map(x => x.id));
+    discovery.forEach(x => { if (ids.has(x.id)) x.likedYou = true; });
+    discovery.sort((a, b) => (b.likedYou ? 1 : 0) - (a.likedYou ? 1 : 0));
   }
   renderDeck();
 }
@@ -441,7 +450,7 @@ function personCard(p, back = false) {
     ${p.photo ? `<img src="${esc(p.photo)}" alt="Foto de ${esc(p.name)}" draggable="false">` : `<div class="no-photo">${icon('image', 'lg')}</div>`}
     <div class="card-shade"></div>
     ${back ? '' : `<div class="stamp like">Curtir</div><div class="stamp nope">Passar</div><div class="stamp super">Super Match</div>`}
-    ${p.superMatch ? `<div class="card-top"><span class="chip red">${icon('star')} Te deu Super Match</span></div>` : p.mode === 'amizade' ? `<div class="card-top"><span class="chip green">${icon('users')} Amizade</span></div>` : ''}
+    ${p.superMatch ? `<div class="card-top"><span class="chip red">${icon('star')} Te deu Super Match</span></div>` : p.likedYou ? `<div class="card-top"><span class="chip plus">${iconFill('heart', 'xs')} Curtiu você</span></div>` : p.mode === 'amizade' ? `<div class="card-top"><span class="chip green">${icon('users')} Amizade</span></div>` : ''}
     <div class="card-info"><div class="card-name">${esc(p.name)}, ${esc(p.age)} <span class="verified" title="Check-in confirmado por GPS">${icon('check')}</span></div>
       <div class="card-meta">${icon('pin')} Aqui no ${esc(checkin ? checkin.venueName : 'bar')}</div>
       ${p.bio ? `<div class="card-bio">${esc(p.bio)}</div>` : ''}
@@ -456,7 +465,7 @@ function renderDeck() {
   }
   const left = discovery.length - discoverIndex;
   shell(`${checkinBar()}${modeBar()}${nightExtras()}
-    <div class="likes-timer" id="likes-timer">${likesTimerHtml()}</div>
+    <div class="likes-timer" id="likes-timer">${likesTimerHtml()}</div>${likedMeStrip()}
     <div class="deck">${personCard(discovery[discoverIndex + 1], true)}${personCard(p)}</div>
     <div class="deck-actions">
       <button class="ra nope" data-action="swipe-left" aria-label="Passar">${icon('x', 'lg')}</button>
@@ -809,11 +818,12 @@ async function renderProfile() {
   shell(`<div class="profile-hero">
       <div class="avatar-edit"><span class="avatar" id="profile-preview">${u.photo ? `<img src="${esc(u.photo)}" alt="">` : icon('user', 'lg')}</span><label for="pf-photo" aria-label="Trocar foto">${icon('camera')}</label></div>
       <h1>${esc(firstName(u.name))}${u.age ? ', ' + esc(u.age) : ''}</h1><p class="muted">${esc(u.email)}</p>
-      <div class="chips">${roleChip}${u.gender ? `<span class="chip">${esc(u.gender)}</span>` : ''}${uiRole() === 'client' || !me.role ? `<span class="chip">${icon('star')} ${esc(d.credits || 0)} Super Match</span>` : ''}</div>
+      <div class="chips">${roleChip}${u.gender ? `<span class="chip">${esc(u.gender)}</span>` : ''}${uiRole() === 'client' || !me.role ? `<span class="chip">${icon('star')} ${esc(superTxt(d.credits))} Super Match</span>` : ''}</div>
     </div>
     <div class="section"><h2>Atalhos</h2><div class="list">
       ${me.role === 'admin' ? `<button class="item" data-action="${asClient() ? 'mode-admin' : 'mode-client'}"><span class="item-ic">${icon(asClient() ? 'shield' : 'flame')}</span><span class="grow"><b>${asClient() ? 'Voltar ao painel Admin' : 'Usar como cliente'}</b><small>${asClient() ? 'Controle da plataforma e financeiro' : 'Fazer check-in, dar match e enviar bebidas com esta conta'}</small></span>${icon('chev', 'chev')}</button>` : ''}
-      ${uiRole() === 'client' ? `<button class="item" data-view="credits"><span class="item-ic">${icon('star')}</span><span class="grow"><b>Super Match</b><small>${esc(d.credits || 0)} créditos disponíveis</small></span>${icon('chev', 'chev')}</button>` : ''}
+      ${uiRole() === 'client' ? `<button class="item plus-item" data-view="plus"><span class="item-ic"><img src="img/logo-emblema-plus.webp" alt=""></span><span class="grow"><b>LOCALMATCH’S Plus</b><small>${u.plusForever ? 'Admin: tudo ilimitado, sem prazo' : u.plus ? 'Ativo até ' + esc(fmtDate(u.plusUntil)) : 'Curtidas sem limite e quem curtiu você'}</small></span>${icon('chev', 'chev')}</button>` : ''}
+      ${uiRole() === 'client' ? `<button class="item" data-view="credits"><span class="item-ic">${icon('star')}</span><span class="grow"><b>Super Match</b><small>${esc(superTxt(d.credits))} créditos disponíveis</small></span>${icon('chev', 'chev')}</button>` : ''}
       <button class="item" data-view="notifications"><span class="item-ic">${icon('bell')}</span><span class="grow"><b>Avisos</b><small>${unread ? unread + ' não lido(s)' : 'Tudo em dia'}</small></span>${icon('chev', 'chev')}</button>
       ${me.role === 'client' ? `<button class="item" data-view="bar"><span class="item-ic">${icon('store')}</span><span class="grow"><b>Tenho um bar</b><small>Cadastre ou acompanhe seu estabelecimento</small></span>${icon('chev', 'chev')}</button>` : ''}
       ${install}
@@ -836,7 +846,7 @@ async function renderProfile() {
 async function renderCredits() {
   const c = await vrpc('billing.credits');
   shell(`<div class="back-row"><button class="icon-btn" data-view="profile" aria-label="Voltar">${icon('back')}</button></div>` + pageHead('Destaque seu interesse', 'Super <em>Match</em>', 'A pessoa fica sabendo que você deu Super Match antes mesmo de ver seu perfil.') +
-    `<div class="stats"><div class="stat hot"><b>${esc(c.credits)}</b><span>créditos disponíveis</span></div><div class="stat"><b>${money(c.nextPriceCents / 100)}</b><span>próximo crédito</span></div></div>
+    `<div class="stats"><div class="stat hot"><b>${esc(superTxt(c.credits))}</b><span>créditos disponíveis</span></div><div class="stat"><b>${money(c.nextPriceCents / 100)}</b><span>próximo crédito</span></div></div>
     <div class="card" style="margin-top:14px"><p>Os 3 primeiros custam R$ 0,50 cada; a partir do 4º, R$ 1,00. Você já usou ${esc(c.used)} e comprou ${esc(c.purchased)}.</p>
       <form class="form" data-form="buy-credits" style="margin-top:14px"><div class="field"><label>Quantidade (1 a 20)</label><input name="quantity" type="number" min="1" max="20" value="3" required></div>
       <button class="btn">${icon('star', 'sm')} Comprar com Mercado Pago</button><p class="tiny">Os créditos entram depois que o Mercado Pago confirma o pagamento.</p></form></div>` + likesPackCard(c));
@@ -851,19 +861,20 @@ function fmtCountdown(iso) {
 }
 function loadLikesInfo() {
   return vrpc('billing.credits', {}, { refresh: false }).then(c => {
-    likesInfo = { likesPerDay: c.likesPerDay || 15, freeLikesLeft: Number(c.freeLikesLeft) || 0, extraLikes: Number(c.extraLikes) || 0, likesResetAt: c.likesResetAt || '' };
+    likesInfo = { likesPerDay: c.likesPerDay || 15, freeLikesLeft: Number(c.freeLikesLeft) || 0, extraLikes: Number(c.extraLikes) || 0, likesResetAt: c.likesResetAt || '', plus: !!c.plus };
+    if (me && !!me.plus !== !!c.plus) { me.plus = !!c.plus; document.body.classList.toggle('is-plus', me.plus); }
     if (likesLeft === null) likesLeft = likesInfo.freeLikesLeft + likesInfo.extraLikes;
     paintLikesTimer();
   }).catch(() => {});
 }
 function spendLikeLocally() {
-  if (!likesInfo) return;
+  if (!likesInfo || likesInfo.plus) return;
   if (likesInfo.freeLikesLeft > 0) likesInfo.freeLikesLeft--; else if (likesInfo.extraLikes > 0) likesInfo.extraLikes--;
   if (!likesInfo.likesResetAt) likesInfo.likesResetAt = new Date(Date.now() + LIKES_WINDOW_MS).toISOString();
   paintLikesTimer();
 }
 function syncLikesInfo(r) {
-  if (!likesInfo) return;
+  if (!likesInfo || likesInfo.plus) return;
   const total = Math.max(0, Number(r.likesLeft) || 0);
   likesInfo.extraLikes = Math.min(likesInfo.extraLikes, total);
   likesInfo.freeLikesLeft = Math.max(0, total - likesInfo.extraLikes);
@@ -873,6 +884,7 @@ function syncLikesInfo(r) {
 }
 function likesTimerHtml() {
   if (!likesInfo) return '';
+  if (likesInfo.plus) return `<div class="lt-row"><span class="lt-count plus">${iconFill('heart', 'xs')} Curtidas sem limite</span><span class="plus-badge">PLUS</span></div>`;
   const per = likesInfo.likesPerDay || 15, free = likesInfo.freeLikesLeft, extra = likesInfo.extraLikes, reset = likesInfo.likesResetAt;
   const extraTxt = extra ? ` <span class="lt-extra">+${esc(extra)} extra${extra > 1 ? 's' : ''}</span>` : '';
   if (!reset) return `<div class="lt-row"><span class="lt-count">${iconFill('heart', 'xs')} ${esc(free)} de ${esc(per)} curtidas${extraTxt}</span><span class="lt-time">24:00:00</span></div><div class="lt-bar"><i style="width:100%"></i></div><small class="lt-note">O contador de 24h começa na sua primeira curtida.</small>`;
@@ -892,6 +904,52 @@ setInterval(() => {
     paintLikesTimer(); viewCache.delete(cacheKey('billing.credits', {})); loadLikesInfo();
   }
 }, 1000);
+/* ---------- LOCALMATCH’S Plus ---------- */
+const PLUS_DEFAULT = { cents: 1490, days: 30, bonusSuper: 4 };
+const superTxt = n => Number(n) >= 999 ? '∞' : String(Number(n) || 0);
+function plusPerks() {
+  return `<ul class="plus-perks">
+    <li>${iconFill('heart', 'sm')}<span><b>Curtidas sem limite</b>Nada de esperar 24h.</span></li>
+    <li>${icon('eye', 'sm')}<span><b>Veja quem curtiu você</b>Essas pessoas aparecem primeiro no seu baralho.</span></li>
+    <li>${icon('star', 'sm')}<span><b>4 Super Matches</b>Um por semana, já na sua conta.</span></li>
+    <li>${icon('shield', 'sm')}<span><b>Modo discreto</b>Só vê seu perfil quem você curtiu primeiro.</span></li>
+    <li>${icon('sparkle', 'sm')}<span><b>Logo roxa de assinante</b>O app inteiro fica com a sua cara Plus.</span></li></ul>`;
+}
+function plusCard(c) {
+  if (c && c.plus) return '';
+  const pk = (c && c.plusPack) || PLUS_DEFAULT;
+  return `<div class="card plus-card" style="margin-top:14px"><div class="plus-head"><img src="img/logo-emblema-plus.webp" alt=""><div><div class="eyebrow">LOCALMATCH’S Plus</div><h3>Curtidas sem limite</h3></div></div>
+    <p>Por ${money(pk.cents / 100)}, ${esc(pk.days)} dias de curtidas sem limite, quem curtiu você e ${esc(pk.bonusSuper)} Super Matches.</p>
+    <button class="btn plus" data-view="plus" style="margin-top:12px">Conhecer o Plus</button></div>`;
+}
+function likedMeStrip() {
+  if (!likedMe || !likedMe.count) return '';
+  const n = likedMe.count, txt = n === 1 ? '1 pessoa aqui já curtiu você' : n + ' pessoas aqui já curtiram você';
+  if (likedMe.plus) return `<div class="liked-strip plus">${likedMe.people.slice(0, 4).map(x => x.photo ? `<img src="${esc(x.photo)}" alt="">` : '').join('')}<span><b>${esc(txt)}</b>Elas aparecem primeiro no seu baralho.</span></div>`;
+  return `<button class="liked-strip locked" data-view="plus"><span class="liked-blur">${'<i></i>'.repeat(Math.min(3, n))}</span><span><b>${esc(txt)}</b>Veja quem foi com o Plus.</span>${icon('chev', 'chev')}</button>`;
+}
+async function renderPlus() {
+  const c = await vrpc('billing.credits');
+  const pk = c.plusPack || PLUS_DEFAULT;
+  const back = `<div class="back-row"><button class="icon-btn" data-view="profile" aria-label="Voltar">${icon('back')}</button></div>`;
+  const hero = `<div class="plus-hero"><img src="img/logo-emblema-plus.webp" alt=""><img class="wm" src="img/logo-nome-plus.webp" alt="LOCALMATCH’S"><span class="plus-badge big">PLUS</span></div>`;
+  if (c.plus) {
+    const head = c.plusForever ? `<div class="card plus-card"><div class="eyebrow">Plus de admin</div><h3 style="margin:6px 0">Tudo ilimitado, sem prazo</h3>
+      <p>Contas de admin têm o Plus completo para sempre: curtidas e Super Matches sem limite, quem curtiu você e Modo discreto.</p></div>`
+      : `<div class="card plus-card"><div class="eyebrow">Seu Plus está ativo</div><h3 style="margin:6px 0">Até ${esc(fmtDate(c.plusUntil))}</h3>
+      <p>Curtidas sem limite, quem curtiu você e Super Matches. Quando vencer, é só renovar: os dias novos entram depois dos que você já tem.</p></div>`;
+    shell(back + hero + head + `
+      <div class="card" style="margin-top:14px"><label class="switch-row"><span class="grow"><b>Modo discreto</b><small>Só vê seu perfil quem você curtiu primeiro. Ninguém mais te encontra no baralho.</small></span>
+        <input type="checkbox" class="switch" data-action="toggle-discreet" ${c.discreet ? 'checked' : ''}></label></div>
+      ${c.plusForever ? '' : `<button class="btn plus" data-action="buy-plus" style="margin-top:14px">Renovar: +${esc(pk.days)} dias por ${money(pk.cents / 100)}</button>
+      <p class="tiny">Pagamento único pelo Mercado Pago (Pix ou cartão). Não renova sozinho.</p>`}` + plusPerks());
+    return;
+  }
+  shell(back + hero + `<h1 class="title" style="text-align:center;margin-top:6px">Aproveite a noite <em class="pl">sem limite</em></h1>` + plusPerks() +
+    `<div class="card plus-card" style="margin-top:14px;text-align:center"><div class="plus-price">${money(pk.cents / 100)}<small> / ${esc(pk.days)} dias</small></div>
+      <button class="btn plus" data-action="buy-plus" style="margin-top:12px">Assinar o Plus</button>
+      <p class="tiny">Pagamento único pelo Mercado Pago (Pix ou cartão). Não renova sozinho: você decide se quer mais 30 dias.</p></div>`);
+}
 function likesPackCard(c) {
   const pk = (c && c.likesPack) || { likes: 10, bonusSuper: 2, cents: 499 };
   const status = c && typeof c.freeLikesLeft === 'number' ? `<p class="tiny" style="margin-top:8px">Agora: ${esc(c.freeLikesLeft)} de ${esc(c.likesPerDay || 15)} curtidas grátis${c.extraLikes ? ` · ${esc(c.extraLikes)} curtida${c.extraLikes > 1 ? 's' : ''} extra${c.extraLikes > 1 ? 's' : ''} guardada${c.extraLikes > 1 ? 's' : ''}` : ''}${c.likesResetAt ? ` · renovam em <b data-reset="${esc(c.likesResetAt)}">${fmtCountdown(c.likesResetAt)}</b>` : ''}.</p>` : '';
@@ -904,7 +962,7 @@ function likesPackCard(c) {
 function likesLimitSheet(msg) {
   const c = cacheGet('billing.credits');
   const reset = (likesInfo && likesInfo.likesResetAt) || (c && c.likesResetAt) || '';
-  sheet(`<h2>Suas curtidas acabaram</h2>${reset ? `<div class="likes-renew">${icon('clock', 'sm')} Renovam em <b data-reset="${esc(reset)}">${fmtCountdown(reset)}</b></div>` : ''}<p class="lead">${esc(msg || 'Suas curtidas renovam 24h depois da primeira curtida.')}</p>${likesPackCard(c || likesInfo)}
+  sheet(`<h2>Suas curtidas acabaram</h2>${reset ? `<div class="likes-renew">${icon('clock', 'sm')} Renovam em <b data-reset="${esc(reset)}">${fmtCountdown(reset)}</b></div>` : ''}<p class="lead">${esc(msg || 'Suas curtidas renovam 24h depois da primeira curtida.')}</p>${plusCard(c)}${likesPackCard(c || likesInfo)}
     <div class="stack" style="margin-top:12px"><button class="btn ghost" data-action="close-sheet">Espero renovar</button></div>`);
 }
 /* Bebida recebida: aviso na hora, com Curtir de volta */
@@ -1524,6 +1582,13 @@ async function withBusy(btn, fn) {
   if (btn) btn.classList.add('loading');
   try { return await fn(); } finally { if (btn && document.body.contains(btn)) btn.classList.remove('loading'); }
 }
+app.addEventListener('change', async e => {
+  const sw = e.target.closest('[data-action="toggle-discreet"]'); if (!sw) return;
+  sw.disabled = true;
+  try { const r = await rpc('plus.discreet', { on: sw.checked }); viewCache.delete(cacheKey('billing.credits', {})); if (me) me.discreet = r.discreet; toast(r.discreet ? 'Modo discreto ligado: só vê seu perfil quem você curtir.' : 'Modo discreto desligado.'); }
+  catch (err) { sw.checked = !sw.checked; toast(err.message); }
+  finally { sw.disabled = false; }
+});
 app.addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b || b.hasAttribute('data-ok') || b.hasAttribute('data-cancel')) return;
@@ -1574,6 +1639,7 @@ app.addEventListener('click', async e => {
         case 'cookie-prefs': return consentBanner(true);
         case 'delete-account': return sheet(`<h2>Excluir conta</h2><p class="lead">Seus dados de identificação serão anonimizados. Mensagens e registros mínimos podem ser mantidos por segurança. Isso não pode ser desfeito.</p><form class="form" data-form="delete-account"><div class="field"><label>Digite EXCLUIR para confirmar</label><input name="confirm" required autocomplete="off"></div><button class="btn danger">Excluir minha conta</button></form>`);
         case 'qr-live': return qrScreen();
+        case 'buy-plus': { b.disabled = true; try { const r = await rpc('billing.buyPlus'); if (!r.url) throw new Error('Checkout não retornado.'); window.location.href = r.url; } finally { b.disabled = false; } return; }
         case 'buy-likes': { b.disabled = true; try { const r = await rpc('billing.buyLikes'); if (!r.url) throw new Error('Checkout não retornado.'); window.location.href = r.url; } finally { b.disabled = false; } return; }
         case 'qr-mode': return withBusy(b, async () => { const on = b.dataset.on === '1'; if (on && !(await ask('Exigir o QR da tela?', 'O QR impresso para de funcionar. O check-in só vai funcionar com o QR da tela, que muda a cada 5 minutos. Deixe a tela ligada na entrada.', 'Exigir QR da tela'))) return; const r = await rpc('venue.qrMode', { dynamicOnly: on }); const box = $('#qr-dyn'); if (box) box.outerHTML = qrDynHtml(Object.assign(await rpc('venue.qrLive'), r)); toast(on ? 'Agora só o QR da tela vale para o check-in.' : 'O QR impresso voltou a valer.'); });
         case 'show-qr': case 'create-qr': return withBusy(b, async () => { if (b.dataset.action === 'create-qr' && !(await ask('Trocar o QR Code?', 'O QR impresso para de funcionar na hora. Use só se ele foi copiado por alguém de fora.', 'Trocar QR', true))) return; const q = await rpc(b.dataset.action === 'create-qr' ? 'venue.rotateQr' : 'venue.qr'); const area = $('#qr-area'); if (area) area.innerHTML = `<img class="qr-img" alt="QR Code de check-in" src="https://api.qrserver.com/v1/create-qr-code/?size=400x400&margin=0&data=${encodeURIComponent(q.url)}"><p class="tiny break">${esc(q.url)}</p><div class="btn-row"><button class="btn ghost sm" data-copy="${esc(q.url)}">${icon('copy', 'sm')} Copiar link</button><button class="btn ghost sm" data-action="create-qr">${icon('refresh', 'sm')} Trocar QR</button></div>${qrDynHtml(await rpc('venue.qrLive').catch(() => null))}`; });
