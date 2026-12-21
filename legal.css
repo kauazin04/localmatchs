@@ -1,0 +1,44 @@
+/* LOCALMATCH’S — páginas institucionais (privacidade, termos, contato) */
+:root{color-scheme:dark;--bg:#050506;--surface:#121214;--line:#26262b;--text:#fafafa;--muted:#a3a3ab;--muted2:#6e6e78;--red:#ff1a3c;--green:#2fd27a}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg);-webkit-text-size-adjust:100%}
+body{min-height:100svh;background:var(--bg);color:var(--text);font:16px/1.65 'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;background:radial-gradient(60% 40% at 0% 0%,#ff1a3c14,transparent 70%),radial-gradient(50% 35% at 100% 100%,#ff1a3c12,transparent 70%)}
+a{color:var(--red)}
+.top{position:sticky;top:0;z-index:2;background:#050506e6;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top-in{max-width:780px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;gap:12px}
+.brand{display:flex;align-items:center;gap:8px;text-decoration:none}
+.brand img.pin{height:26px;width:auto}
+.brand img.name{height:16px;width:auto}
+.top .back{margin-left:auto;font-size:14px;font-weight:600;color:var(--text);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:6px 14px;white-space:nowrap}
+.top .back:hover{border-color:var(--red)}
+nav.tabs{max-width:780px;margin:0 auto;padding:0 20px 10px;display:flex;gap:6px;flex-wrap:wrap}
+nav.tabs a{font-size:13px;font-weight:600;color:var(--muted);text-decoration:none;padding:5px 12px;border-radius:999px;background:var(--surface);border:1px solid var(--line)}
+nav.tabs a[aria-current]{color:#fff;background:var(--red);border-color:var(--red)}
+main{max-width:780px;margin:0 auto;padding:28px 20px 64px}
+h1{font:italic 800 34px/1.15 'Exo 2','Inter',sans-serif;letter-spacing:-.01em;margin-bottom:6px}
+.upd{color:var(--muted2);font-size:13px;margin-bottom:24px}
+.lead{font-size:17px;color:var(--muted);margin-bottom:28px}
+h2{font-size:19px;font-weight:700;margin:34px 0 10px;padding-top:8px;scroll-margin-top:110px}
+h2 .n{color:var(--red);margin-right:6px}
+p,li{color:#d9d9de}
+p+p{margin-top:10px}
+ul{padding-left:20px;margin:8px 0}
+li{margin:5px 0}
+strong{color:#fff}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:18px 20px;margin:18px 0}
+.box.green{border-color:#2fd27a55}
+.toc{columns:2;column-gap:24px;font-size:14px;padding-left:18px}
+.toc li{margin:3px 0;break-inside:avoid}
+.toc a{color:var(--muted);text-decoration:none}
+.toc a:hover{color:var(--red)}
+.cards{display:grid;gap:12px;margin:22px 0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:18px 20px}
+.card h3{font-size:16px;margin-bottom:4px}
+.card p{color:var(--muted);font-size:15px}
+.mail{display:inline-block;margin-top:10px;font-weight:700;font-size:17px;word-break:break-all}
+.btn{display:inline-block;margin-top:12px;background:var(--red);color:#fff;text-decoration:none;font-weight:700;padding:11px 20px;border-radius:999px}
+footer{border-top:1px solid var(--line);color:var(--muted2);font-size:13px;text-align:center;padding:22px 20px 40px}
+footer a{color:var(--muted);margin:0 8px}
+@media (max-width:560px){h1{font-size:28px}.toc{columns:1}}
+@media (max-width:330px){.brand img.name{display:none}}

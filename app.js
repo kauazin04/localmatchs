@@ -223,7 +223,7 @@ function onboardingRender() {
       <div class="slides" id="slides">${SLIDES.map(s => `<div class="slide"><div class="bar"></div><h1 class="display">${esc(s[0])}<br>${esc(s[1])}</h1><p>${esc(s[2])}</p></div>`).join('')}</div>
       <div class="dots" id="dots">${SLIDES.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>
       <div class="stack"><button class="btn" data-mode="register">Criar conta</button><button class="btn outline" data-mode="login">Entrar</button></div>
-      <p class="legal">Ao continuar, você concorda com nossos Termos de Uso e Política de Privacidade.<br>Exclusivo para maiores de 18 anos.</p>
+      <p class="legal">Ao continuar, você concorda com nossos <a href="termos.html" target="_blank" rel="noopener">Termos de Uso</a> e <a href="privacidade.html" target="_blank" rel="noopener">Política de Privacidade</a>.<br>Exclusivo para maiores de 18 anos.</p>
     </div></div>`;
   const slides = $('#slides'), dots = [...document.querySelectorAll('#dots i')], bgs = [...document.querySelectorAll('.onb-bg img')];
   let i = 0;
@@ -267,7 +267,7 @@ function authFormHtml() {
         ${field('', `<select name="interest" required><option value="">Selecione</option>${INTERESTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>`, 'Quero conhecer')}
       </div>
       ${passwordField('password', 'Senha (mín. 8 caracteres)', 'new-password')}
-      <label class="check"><input type="checkbox" name="terms" required> <span>Tenho 18 anos ou mais e aceito os Termos de Uso e a Política de Privacidade.</span></label>
+      <label class="check"><input type="checkbox" name="terms" required> <span>Tenho 18 anos ou mais e aceito os <a href="termos.html" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="privacidade.html" target="_blank" rel="noopener">Política de Privacidade</a>.</span></label>
       <button class="btn">Criar conta</button>
       <div class="auth-links"><button type="button" class="link plain" data-mode="login">Já tenho conta</button></div>
     </form>`;
@@ -811,6 +811,7 @@ async function renderProfile() {
       <button class="btn">Salvar perfil</button>
     </form></div></div>
     <div class="section"><h2>Privacidade</h2><div class="card"><p>Seu CPF só serve para impedir contas duplicadas e nunca é exibido. A localização valida o check-in e não fica salva no seu perfil. Na descoberta aparecem só seu primeiro nome, idade, bio e a foto da noite.</p>
+      <p class="legal-links"><a href="privacidade.html" target="_blank" rel="noopener">Política de Privacidade</a> · <a href="termos.html" target="_blank" rel="noopener">Termos de Uso</a> · <a href="contato.html" target="_blank" rel="noopener">Contato</a>${adsOn() ? ' · <button type="button" class="link plain" data-action="cookie-prefs">Preferências de cookies</button>' : ''}</p>
       <div class="btn-row"><button class="btn ghost sm" data-action="logout">${icon('logout', 'sm')} Sair</button><button class="btn danger sm" data-action="delete-account">${icon('trash', 'sm')} Excluir conta</button></div></div></div>`);
 }
 async function renderCredits() {
@@ -1368,6 +1369,7 @@ app.addEventListener('click', async e => {
         case 'send-drink': closeSheet(); return withBusy(b, sendDrinkUi);
         case 'close-match': $('.match-screen')?.remove(); return renderDeck();
         case 'night-photo': return nightPhotoSheet();
+        case 'cookie-prefs': return consentBanner(true);
         case 'delete-account': return sheet(`<h2>Excluir conta</h2><p class="lead">Seus dados de identificação serão anonimizados. Mensagens e registros mínimos podem ser mantidos por segurança. Isso não pode ser desfeito.</p><form class="form" data-form="delete-account"><div class="field"><label>Digite EXCLUIR para confirmar</label><input name="confirm" required autocomplete="off"></div><button class="btn danger">Excluir minha conta</button></form>`);
         case 'show-qr': case 'create-qr': return withBusy(b, async () => { if (b.dataset.action === 'create-qr' && !(await ask('Trocar o QR Code?', 'O QR impresso para de funcionar na hora. Use só se ele foi copiado por alguém de fora.', 'Trocar QR', true))) return; const q = await rpc(b.dataset.action === 'create-qr' ? 'venue.rotateQr' : 'venue.qr'); const area = $('#qr-area'); if (area) area.innerHTML = `<img class="qr-img" alt="QR Code de check-in" src="https://api.qrserver.com/v1/create-qr-code/?size=400x400&margin=0&data=${encodeURIComponent(q.url)}"><p class="tiny break">${esc(q.url)}</p><div class="btn-row"><button class="btn ghost sm" data-copy="${esc(q.url)}">${icon('copy', 'sm')} Copiar link</button><button class="btn ghost sm" data-action="create-qr">${icon('refresh', 'sm')} Trocar QR</button></div>`; });
         case 'venue-location': return withBusy(b, async () => { const g = await geolocate(); if (g.accuracy > 50) throw new Error('Precisão do GPS: ' + Math.round(g.accuracy) + ' m. Precisa ser até 50 m — tente perto da entrada, em local aberto.'); await rpc('venue.location', g); toast('Localização do bar salva.'); return renderBar(); });
@@ -1541,6 +1543,47 @@ init();
 const SUP = { log: [], opts: [], input: null, placeholder: '', started: false, busy: false };
 const supNorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const supText = s => esc(s).replace(/\n/g, '<br>');
+/* =========================================================================
+ * Cookies de anúncio (LGPD): nada de rastreador sem aceite.
+ * Para ativar, preencha ADS em config.js (META_PIXEL e/ou GOOGLE_TAG).
+ * Sem IDs configurados, o aviso nem aparece.
+ * ========================================================================= */
+const ADS = (window.LM_CONFIG && window.LM_CONFIG.ADS) || {};
+const adsOn = () => !!(ADS.META_PIXEL || ADS.GOOGLE_TAG);
+const CONSENT_KEY = 'lm_cookie_consent';
+let adsLoaded = false;
+function loadAds() {
+  if (adsLoaded || !adsOn()) return; adsLoaded = true;
+  if (ADS.META_PIXEL && /^\d+$/.test(ADS.META_PIXEL)) {
+    !function (f, b, e, v, n, t, s) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v; s = b.getElementsByTagName(e)[0]; s.parentNode.insertBefore(t, s); }(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
+    fbq('init', ADS.META_PIXEL); fbq('track', 'PageView');
+  }
+  if (ADS.GOOGLE_TAG && /^[A-Z]{1,3}-[A-Z0-9-]+$/.test(ADS.GOOGLE_TAG)) {
+    const g = document.createElement('script'); g.async = true; g.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(ADS.GOOGLE_TAG); document.head.appendChild(g);
+    window.dataLayer = window.dataLayer || []; window.gtag = function () { dataLayer.push(arguments); };
+    gtag('js', new Date()); gtag('config', ADS.GOOGLE_TAG);
+  }
+}
+function consentBanner(force) {
+  if (!adsOn()) return;
+  const saved = localStorage.getItem(CONSENT_KEY);
+  if (saved === 'yes' && !force) return loadAds();
+  if (saved && !force) return;
+  let el = $('#lm-consent'); if (el) el.remove();
+  el = document.createElement('div'); el.id = 'lm-consent'; el.className = 'consent'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Aviso de cookies');
+  el.innerHTML = `<p><b>Cookies</b> Usamos o armazenamento essencial para o app funcionar. Com o seu aceite, também usamos cookies para medir nossos anúncios. <a href="privacidade.html#cookies" target="_blank" rel="noopener">Saiba mais</a></p>
+    <div class="consent-btns"><button type="button" class="btn ghost sm" data-consent="no">Recusar</button><button type="button" class="btn sm" data-consent="yes">Aceitar</button></div>`;
+  document.body.appendChild(el);
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-consent]'); if (!b) return;
+    const yes = b.dataset.consent === 'yes', was = localStorage.getItem(CONSENT_KEY);
+    localStorage.setItem(CONSENT_KEY, yes ? 'yes' : 'no'); el.remove();
+    if (yes) loadAds(); else if (was === 'yes' && adsLoaded) location.reload();
+    toast(yes ? 'Preferência salva: cookies aceitos.' : 'Preferência salva: cookies recusados.');
+  });
+}
+consentBanner(false);
+
 function supportFab() {
   if (!me || uiRole() === 'admin') return '';
   return `<button class="sup-fab" data-sup-open aria-label="Ajuda e suporte">${icon('chat')}<span>Ajuda</span></button>`;
