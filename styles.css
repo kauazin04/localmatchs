@@ -620,3 +620,18 @@ body:has(#lm-consent) .sup-fab{visibility:hidden}
 .crop-zoom{display:flex;align-items:center;gap:10px;color:var(--muted)}
 .crop-zoom input{flex:1;accent-color:var(--red,#ff1a3c)}
 .crop-in .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+/* Contador de 24h das curtidas, em cima do baralho */
+.likes-timer:empty{display:none}
+.likes-timer{margin:0 4px 10px;display:grid;gap:5px}
+.likes-timer .lt-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted)}
+.likes-timer .lt-count{display:inline-flex;align-items:center;gap:5px;font-weight:700;color:var(--text)}
+.likes-timer .lt-count svg{color:var(--red)}
+.likes-timer .lt-count.out{color:#ff8a9b}
+.likes-timer .lt-extra{font-weight:600;color:var(--yellow)}
+.likes-timer .lt-time{font-variant-numeric:tabular-nums;white-space:nowrap}
+.likes-timer .lt-time b{color:var(--text);font-size:13px}
+.likes-timer .lt-bar{height:4px;border-radius:999px;background:var(--line);overflow:hidden}
+.likes-timer .lt-bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--red),#ff6b7d);transition:width 1s linear}
+.likes-timer .lt-note{font-size:11px;color:var(--muted2)}
+.likes-renew{display:inline-flex;align-items:center;gap:6px;margin:4px 0 8px;padding:6px 12px;border-radius:999px;background:var(--red-soft);color:#ff8a9b;font-size:13px;font-variant-numeric:tabular-nums}
+.likes-renew b{color:var(--text)}

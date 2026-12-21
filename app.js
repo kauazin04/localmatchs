@@ -27,6 +27,7 @@ let token = localStorage.getItem('lm_token') || '';
 let me = null, view = 'home', authMode = 'login', verifyEmail = '';
 let currentVenue = null, checkin = null, discovery = [], discoverIndex = 0, swipeBusy = false;
 let likesLeft = null; // curtidas comuns que ainda restam hoje (null = o servidor ainda não disse)
+let likesInfo = null; // { likesPerDay, freeLikesLeft, extraLikes, likesResetAt } para o contador de 24h em cima do baralho
 const swiped = new Set(); // perfis já avaliados nesta sessão (o deck em cache não os mostra de novo)
 let activeMatch = null, chatPerson = null, chatEndsAt = 0;
 let activeGroup = null, currentGroup = null, groupInvite = null, groupChat = null, groupDeck = [], groupDeckIdx = 0;
@@ -404,7 +405,8 @@ async function renderHome() {
   if (checkin.mode === 'curtir') { takePre('discover'); return renderChill(); }
   const preDeck = takePre('discover');
   if (preDeck) viewCache.set(cacheKey('discover.list', {}), { data: preDeck, t: Date.now() });
-  likesLeft = null; try { discovery = (preDeck || await vrpc('discover.list', {}, { refresh: false })).filter(x => !swiped.has(x.id)); discoverIndex = 0; }
+  likesLeft = null; loadLikesInfo();
+  try { discovery = (preDeck || await vrpc('discover.list', {}, { refresh: false })).filter(x => !swiped.has(x.id)); discoverIndex = 0; }
   catch (err) {
     if (/foto da noite/i.test(err.message)) { checkin.nightPhoto = ''; return renderHome(); }
     throw err;
@@ -453,6 +455,7 @@ function renderDeck() {
   }
   const left = discovery.length - discoverIndex;
   shell(`${checkinBar()}${modeBar()}${nightExtras()}
+    <div class="likes-timer" id="likes-timer">${likesTimerHtml()}</div>
     <div class="deck">${personCard(discovery[discoverIndex + 1], true)}${personCard(p)}</div>
     <div class="deck-actions">
       <button class="ra nope" data-action="swipe-left" aria-label="Passar">${icon('x', 'lg')}</button>
@@ -502,6 +505,8 @@ async function swipe(direction) {
   // O cartão sai na hora e o próximo perfil aparece sem esperar o servidor; a resposta chega por trás.
   swipeBusy = true;
   swiped.add(p.id);
+  const likesBefore = likesInfo && { ...likesInfo };
+  if (direction === 'right') spendLikeLocally();
   discoverIndex++;
   if (card) {
     const fly = { right: 'translate(140%,-6%) rotate(24deg)', left: 'translate(-140%,-6%) rotate(-24deg)', super: 'translate(0,-140%)' }[direction];
@@ -516,13 +521,15 @@ async function swipe(direction) {
   }, 260);
   rpc('social.swipe', { targetId: p.id, direction }).then(r => {
     if (typeof r.credits === 'number') { const c = cacheGet('billing.credits'); if (c) c.credits = r.credits; }
-    if (typeof r.likesLeft === 'number') { likesLeft = r.likesLeft; if (direction === 'right' && likesLeft <= 5) toast(likesLeft ? `Restam ${likesLeft} curtida${likesLeft > 1 ? 's' : ''} hoje.` : 'Essa foi sua última curtida de hoje.'); }
+    if (typeof r.likesLeft === 'number') { likesLeft = r.likesLeft; syncLikesInfo(r); if (direction === 'right' && likesLeft <= 5) toast(likesLeft ? `Restam ${likesLeft} curtida${likesLeft > 1 ? 's' : ''} hoje.` : 'Essa foi sua última curtida de hoje.'); }
     if (r.match) showMatch(p, r.match);
   }).catch(e => {
     if (isAuthError(e)) return forceLogout(e.message);
     if (/curtidas de hoje/i.test(e.message)) {
       // A curtida não valeu: o perfil volta para o topo do baralho.
       likesLeft = 0; swiped.delete(p.id);
+      if (likesInfo) { likesInfo.freeLikesLeft = 0; likesInfo.extraLikes = 0; if (likesBefore && likesBefore.likesResetAt) likesInfo.likesResetAt = likesBefore.likesResetAt; }
+      viewCache.delete(cacheKey('billing.credits', {})); loadLikesInfo();
       const i = discovery.findIndex(x => x.id === p.id);
       if (i >= 0) discoverIndex = Math.min(discoverIndex, i);
       // Espera o cartão terminar de sair (260 ms): o redesenho do baralho apagaria o aviso.
@@ -834,19 +841,70 @@ async function renderCredits() {
       <button class="btn">${icon('star', 'sm')} Comprar com Mercado Pago</button><p class="tiny">Os créditos entram depois que o Mercado Pago confirma o pagamento.</p></form></div>` + likesPackCard(c));
 }
 /* Pacote de curtidas: aparece na tela de compras e quando a pessoa usa as curtidas grátis do dia. */
+/* Contador de 24h das curtidas: começa na primeira curtida e, quando zera, as 15 grátis voltam. */
+const LIKES_WINDOW_MS = 24 * 3600000;
+function fmtCountdown(iso) {
+  const ms = Math.max(0, new Date(iso).getTime() - Date.now()), t = Math.ceil(ms / 1000);
+  const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = t % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
+function loadLikesInfo() {
+  return vrpc('billing.credits', {}, { refresh: false }).then(c => {
+    likesInfo = { likesPerDay: c.likesPerDay || 15, freeLikesLeft: Number(c.freeLikesLeft) || 0, extraLikes: Number(c.extraLikes) || 0, likesResetAt: c.likesResetAt || '' };
+    if (likesLeft === null) likesLeft = likesInfo.freeLikesLeft + likesInfo.extraLikes;
+    paintLikesTimer();
+  }).catch(() => {});
+}
+function spendLikeLocally() {
+  if (!likesInfo) return;
+  if (likesInfo.freeLikesLeft > 0) likesInfo.freeLikesLeft--; else if (likesInfo.extraLikes > 0) likesInfo.extraLikes--;
+  if (!likesInfo.likesResetAt) likesInfo.likesResetAt = new Date(Date.now() + LIKES_WINDOW_MS).toISOString();
+  paintLikesTimer();
+}
+function syncLikesInfo(r) {
+  if (!likesInfo) return;
+  const total = Math.max(0, Number(r.likesLeft) || 0);
+  likesInfo.extraLikes = Math.min(likesInfo.extraLikes, total);
+  likesInfo.freeLikesLeft = Math.max(0, total - likesInfo.extraLikes);
+  if ('likesResetAt' in r) likesInfo.likesResetAt = r.likesResetAt || '';
+  viewCache.delete(cacheKey('billing.credits', {}));
+  paintLikesTimer();
+}
+function likesTimerHtml() {
+  if (!likesInfo) return '';
+  const per = likesInfo.likesPerDay || 15, free = likesInfo.freeLikesLeft, extra = likesInfo.extraLikes, reset = likesInfo.likesResetAt;
+  const extraTxt = extra ? ` <span class="lt-extra">+${esc(extra)} extra${extra > 1 ? 's' : ''}</span>` : '';
+  if (!reset) return `<div class="lt-row"><span class="lt-count">${iconFill('heart', 'xs')} ${esc(free)} de ${esc(per)} curtidas${extraTxt}</span><span class="lt-time">24:00:00</span></div><div class="lt-bar"><i style="width:100%"></i></div><small class="lt-note">O contador de 24h começa na sua primeira curtida.</small>`;
+  const pct = Math.max(0, Math.min(100, (new Date(reset).getTime() - Date.now()) / LIKES_WINDOW_MS * 100));
+  return `<div class="lt-row"><span class="lt-count${free || extra ? '' : ' out'}">${iconFill('heart', 'xs')} ${esc(free)} de ${esc(per)} curtidas${extraTxt}</span><span class="lt-time" title="Tempo até as curtidas renovarem">renovam em <b data-reset="${esc(reset)}">${fmtCountdown(reset)}</b></span></div><div class="lt-bar"><i data-reset-bar="${esc(reset)}" style="width:${pct.toFixed(2)}%"></i></div>`;
+}
+function paintLikesTimer() { const el = $('#likes-timer'); if (el) el.innerHTML = likesTimerHtml(); }
+setInterval(() => {
+  const els = document.querySelectorAll('[data-reset]'), bars = document.querySelectorAll('[data-reset-bar]');
+  if (!els.length && !bars.length) return;
+  let renewed = false;
+  els.forEach(el => { if (new Date(el.dataset.reset).getTime() <= Date.now()) renewed = true; el.textContent = fmtCountdown(el.dataset.reset); });
+  bars.forEach(b => { b.style.width = Math.max(0, (new Date(b.dataset.resetBar).getTime() - Date.now()) / LIKES_WINDOW_MS * 100).toFixed(2) + '%'; });
+  if (renewed && likesInfo && likesInfo.likesResetAt && new Date(likesInfo.likesResetAt).getTime() <= Date.now()) {
+    // Zerou: as curtidas grátis voltam. Confere com o servidor em seguida.
+    likesInfo.freeLikesLeft = likesInfo.likesPerDay || 15; likesInfo.likesResetAt = ''; likesLeft = likesInfo.freeLikesLeft + likesInfo.extraLikes;
+    paintLikesTimer(); viewCache.delete(cacheKey('billing.credits', {})); loadLikesInfo();
+  }
+}, 1000);
 function likesPackCard(c) {
   const pk = (c && c.likesPack) || { likes: 10, bonusSuper: 2, cents: 499 };
-  const status = c && typeof c.freeLikesLeft === 'number' ? `<p class="tiny" style="margin-top:8px">Hoje: ${esc(c.freeLikesLeft)} de ${esc(c.likesPerDay || 15)} curtidas grátis${c.extraLikes ? ` · ${esc(c.extraLikes)} curtida${c.extraLikes > 1 ? 's' : ''} extra${c.extraLikes > 1 ? 's' : ''} guardada${c.extraLikes > 1 ? 's' : ''}` : ''}.</p>` : '';
+  const status = c && typeof c.freeLikesLeft === 'number' ? `<p class="tiny" style="margin-top:8px">Agora: ${esc(c.freeLikesLeft)} de ${esc(c.likesPerDay || 15)} curtidas grátis${c.extraLikes ? ` · ${esc(c.extraLikes)} curtida${c.extraLikes > 1 ? 's' : ''} extra${c.extraLikes > 1 ? 's' : ''} guardada${c.extraLikes > 1 ? 's' : ''}` : ''}${c.likesResetAt ? ` · renovam em <b data-reset="${esc(c.likesResetAt)}">${fmtCountdown(c.likesResetAt)}</b>` : ''}.</p>` : '';
   return `<div class="card glow" id="likes-pack" style="margin-top:14px"><div class="eyebrow">Pacote de curtidas</div>
     <h3 style="margin:6px 0">+${esc(pk.likes)} curtidas por ${money(pk.cents / 100)}</h3>
-    <p>Todo dia você tem ${esc((c && c.likesPerDay) || 15)} curtidas grátis. Quer mais? Leve +${esc(pk.likes)} e ganhe <b>${esc(pk.bonusSuper)} Super Matches de presente</b>. As curtidas extras não vencem: ficam guardadas até você usar.</p>${status}
+    <p>A cada 24h você tem ${esc((c && c.likesPerDay) || 15)} curtidas grátis. Quer mais? Leve +${esc(pk.likes)} e ganhe <b>${esc(pk.bonusSuper)} Super Matches de presente</b>. As curtidas extras não vencem: ficam guardadas até você usar.</p>${status}
     <button class="btn" data-action="buy-likes" style="margin-top:12px">${iconFill('heart', 'sm')} Quero +${esc(pk.likes)} curtidas</button>
     <p class="tiny">As curtidas entram depois que o Mercado Pago confirma o pagamento.</p></div>`;
 }
 function likesLimitSheet(msg) {
   const c = cacheGet('billing.credits');
-  sheet(`<h2>Suas curtidas de hoje acabaram</h2><p class="lead">${esc(msg || 'Amanhã você ganha 15 curtidas novas.')}</p>${likesPackCard(c)}
-    <div class="stack" style="margin-top:12px"><button class="btn ghost" data-action="close-sheet">Espero até amanhã</button></div>`);
+  const reset = (likesInfo && likesInfo.likesResetAt) || (c && c.likesResetAt) || '';
+  sheet(`<h2>Suas curtidas acabaram</h2>${reset ? `<div class="likes-renew">${icon('clock', 'sm')} Renovam em <b data-reset="${esc(reset)}">${fmtCountdown(reset)}</b></div>` : ''}<p class="lead">${esc(msg || 'Suas curtidas renovam 24h depois da primeira curtida.')}</p>${likesPackCard(c || likesInfo)}
+    <div class="stack" style="margin-top:12px"><button class="btn ghost" data-action="close-sheet">Espero renovar</button></div>`);
 }
 /* Bebida recebida: aviso na hora, com Curtir de volta */
 function drinkArrivedSheet(n) {

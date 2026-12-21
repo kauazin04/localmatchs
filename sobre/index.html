@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#090909">
+  <meta name="description" content="LOCALMATCH: descubra lugares, eventos e conexões que acontecem na vida real.">
+  <title>LOCALMATCH'S — Conexões que vão além da noite</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      --bg:#090909;--panel:#111;--panel-2:#171717;--text:#f7f7f7;--muted:#a1a1a1;
+      --red:#ff294b;--red-dark:#c91432;--line:rgba(255,255,255,.12);
+      --font:'DM Sans',sans-serif;--display:'Outfit',sans-serif;--max:1180px;
+    }
+    *{box-sizing:border-box;margin:0;padding:0}
+    html{scroll-behavior:smooth;scroll-padding-top:88px}
+    body{background:var(--bg);color:var(--text);font-family:var(--font);overflow-x:hidden}
+    body,button,a{font-family:var(--font)}
+    a{color:inherit;text-decoration:none}
+    button{color:inherit;cursor:pointer}
+    img{display:block;width:100%;height:100%;object-fit:cover}
+    ::selection{background:var(--red);color:#fff}
+    .container{width:min(var(--max),calc(100% - 48px));margin-inline:auto}
+    .red{color:var(--red)}
+    .eyebrow{display:inline-flex;align-items:center;gap:11px;color:#ff6078;font-size:10px;font-weight:800;letter-spacing:2.7px;text-transform:uppercase}
+    .eyebrow:before{content:"";width:25px;height:1px;background:var(--red)}
+    .section{padding:112px 0}
+    .section-head{display:flex;justify-content:space-between;align-items:end;gap:32px;margin-bottom:48px}
+    .section-title{font:700 clamp(38px,5.3vw,66px)/.98 var(--display);letter-spacing:-3px;margin-top:17px}
+    .section-copy{max-width:360px;color:var(--muted);font-size:13px;line-height:1.9}
+    .btn{display:inline-flex;align-items:center;justify-content:center;gap:18px;padding:16px 22px;border:1px solid transparent;font-size:11px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;transition:.25s}
+    .btn-primary{background:var(--red);color:white}
+    .btn-primary:hover{background:#fff;color:#090909;transform:translateY(-3px);box-shadow:0 12px 35px #ff294b33}
+    .btn-ghost{border-color:#555;color:#fff}
+    .btn-ghost:hover{border-color:#fff;background:#fff;color:#090909}
+    .arrow{font-size:17px;line-height:0}
+
+    .brand-mark{width:39px;height:42px;border:0;border-radius:0;background:transparent;overflow:visible;flex:0 0 auto}
+    .brand-mark:after{display:none}
+    .brand-logo{width:100%;height:100%;overflow:visible;display:block}
+    .logo-flame{transform-origin:50% 50%;animation:logoPulse 3.2s ease-in-out infinite,logoGlow 3.2s ease-in-out infinite}
+    @keyframes logoPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.055)}}
+    @keyframes logoGlow{0%,100%{opacity:.92}50%{opacity:1}}
+    @media(prefers-reduced-motion:reduce){.logo-flame{animation:none}}
+
+    /* Navegação */
+    .header{height:78px;position:fixed;inset:0 0 auto;z-index:50;background:#090909c9;border-bottom:1px solid transparent;backdrop-filter:blur(18px);transition:.25s}
+    .header.scrolled{border-color:var(--line);background:#090909ed}
+    .nav{height:100%;display:flex;align-items:center;justify-content:space-between}
+    .brand{display:flex;align-items:center;gap:11px;font:800 22px var(--display);letter-spacing:-1px}
+    .brand-mark{width:35px;height:35px;display:grid;place-items:center;border:1px solid #ffffff75;border-radius:10px;font-size:19px;position:relative;overflow:hidden}
+    .brand-mark:after{content:"";position:absolute;width:20px;height:4px;background:var(--red);transform:rotate(-45deg);bottom:8px;right:-3px}
+    .brand-name span{color:var(--red)}
+    .nav-links{display:flex;align-items:center;gap:30px}
+    .nav-links a{font-size:11px;font-weight:700;color:#aaa;transition:.2s}
+    .nav-links a:hover{color:white}
+    .nav-links .nav-cta{padding:12px 16px;border:1px solid #777;color:white}
+    .nav-links .nav-cta:hover{background:white;color:#090909;border-color:white}
+    .menu-toggle{display:none;background:none;border:0;font-size:25px}
+    /* Hero */
+    .hero{min-height:790px;display:flex;align-items:center;position:relative;isolation:isolate;padding:145px 0 90px;overflow:hidden}
+    .hero-bg{position:absolute;inset:0;z-index:-2;background:linear-gradient(90deg,#090909 2%,#090909ed 32%,#09090966 72%,#090909b8),linear-gradient(0deg,#090909 0%,transparent 42%),url('https://images.unsplash.com/photo-1470229722913-7c0e2dbbafd3?w=2000&q=90') center/cover,url('assets/festival-2.svg') center/cover;animation:slowzoom 18s ease-in-out infinite alternate}
+    .hero:after{content:"";position:absolute;z-index:-1;width:480px;height:480px;right:4%;top:14%;border-radius:50%;background:#ff294b16;filter:blur(100px)}
+    @keyframes slowzoom{to{transform:scale(1.08)}}
+    .hero-content{max-width:790px}
+    .hero h1{font:900 clamp(66px,10.5vw,132px)/.81 var(--display);letter-spacing:-8px;text-transform:uppercase;margin:28px 0}
+    .hero h1 .outline{color:transparent;-webkit-text-stroke:1px #ffffffb8}
+    .hero-desc{max-width:470px;color:#c1c1c1;font-size:15px;line-height:1.9;margin:30px 0}
+    .hero-actions{display:flex;align-items:center;gap:13px;flex-wrap:wrap}
+    .hero-meta{display:flex;gap:48px;margin-top:70px}
+    .meta-item strong{display:block;font:700 27px var(--display)}
+    .meta-item span{display:block;color:#999;font-size:10px;letter-spacing:1px;text-transform:uppercase;margin-top:4px}
+    .hero-note{position:absolute;right:max(24px,calc((100vw - var(--max))/2));bottom:105px;width:220px;padding:19px 20px;background:#090909b8;border-left:2px solid var(--red);backdrop-filter:blur(12px)}
+    .hero-note small{font-size:9px;letter-spacing:2px;color:#aaa;text-transform:uppercase}
+    .hero-note h3{font:700 21px var(--display);margin:10px 0 6px}
+    .hero-note p{font-size:11px;color:#aaa;line-height:1.7}
+    /* Faixa */
+    .ticker{overflow:hidden;border-block:1px solid var(--line);background:#101010;padding:16px 0}
+    .ticker-track{display:flex;width:max-content;gap:32px;animation:marquee 28s linear infinite}
+    .ticker span{font:700 12px var(--display);letter-spacing:2px;text-transform:uppercase;color:#aaa;white-space:nowrap}
+    .ticker b{color:var(--red);font-size:17px}
+    @keyframes marquee{to{transform:translateX(-50%)}}
+    /* Experiências */
+    .experiences{background:#0d0d0d}
+    .experience-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:13px}
+    .experience-card{height:330px;position:relative;overflow:hidden;background:#1a1a1a}
+    .experience-card img{transition:transform .65s;filter:brightness(.72)}
+    .experience-card:hover img{transform:scale(1.08);filter:brightness(.9)}
+    .experience-card:after{content:"";position:absolute;inset:25% 0 0;background:linear-gradient(transparent,#000e)}
+    .experience-info{position:absolute;z-index:1;left:20px;right:20px;bottom:20px}
+    .experience-info small{font-size:9px;color:#ff8093;letter-spacing:2px;text-transform:uppercase}
+    .experience-info h3{font:700 24px var(--display);margin:7px 0}
+    .experience-info p{font-size:11px;color:#ccc;line-height:1.5}
+    /* Manifesto */
+    .manifesto{display:grid;grid-template-columns:1fr 1fr;gap:78px;align-items:center}
+    .manifesto-photo{height:590px;position:relative}
+    .manifesto-photo img{filter:grayscale(100%);transition:.5s}
+    .manifesto-photo:hover img{filter:grayscale(0)}
+    .photo-tag{position:absolute;left:18px;bottom:18px;background:#090909;padding:13px 16px;font-size:9px;letter-spacing:2px;text-transform:uppercase}
+    .manifesto-text h2{font:700 clamp(40px,5vw,65px)/1.02 var(--display);letter-spacing:-3px;margin:20px 0}
+    .manifesto-text p{font-size:13px;line-height:2;color:#999;margin:0 0 18px}
+    .manifesto-points{margin-top:28px;border-top:1px solid var(--line)}
+    .manifesto-point{display:flex;justify-content:space-between;align-items:center;padding:17px 0;border-bottom:1px solid var(--line);font-size:12px}
+    .manifesto-point span{color:var(--red);font-size:19px}
+    /* Funcionalidades */
+    .features{background:#f2f2ef;color:#0a0a0a}
+    .features .eyebrow{color:#b90e2c}
+    .features .eyebrow:before{background:#b90e2c}
+    .features .section-copy{color:#666}
+    .features-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:#d9d9d5;border:1px solid #d9d9d5}
+    .feature{background:#f2f2ef;padding:32px;min-height:245px;transition:.25s}
+    .feature:hover{background:white;transform:translateY(-4px);box-shadow:0 15px 35px #0000000d}
+    .feature-number{font:700 10px var(--display);color:#888;letter-spacing:1px}
+    .feature-icon{font-size:30px;color:#d7193f;margin:28px 0 17px}
+    .feature h3{font:700 21px var(--display);margin-bottom:10px}
+    .feature p{font-size:12px;line-height:1.8;color:#707070;max-width:280px}
+    /* Como funciona */
+    .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:30px}
+    .step{border-top:1px solid #555;padding-top:22px}
+    .step-num{font:800 48px var(--display);color:#3b3b3b;transition:.2s}
+    .step:hover .step-num{color:var(--red)}
+    .step h3{font:700 22px var(--display);margin:18px 0 10px}
+    .step p{font-size:12px;color:#999;line-height:1.9;max-width:300px}
+    /* Citação */
+    .quote{padding:125px 0;text-align:center;background:radial-gradient(ellipse at center,#1a1012 0%,#101010 55%,#0b0b0b 100%);position:relative;overflow:hidden}
+    .quote-inner{max-width:900px;margin:auto;position:relative}
+    .quote-mark{font:100px/.7 var(--display);color:var(--red)}
+    .quote h2{font:600 clamp(32px,5vw,58px)/1.18 var(--display);letter-spacing:-2px;margin:26px 0}
+    .quote p{font-size:9px;letter-spacing:3px;color:#888;text-transform:uppercase}
+    /* FAQ */
+    .faq{max-width:800px;margin:auto}
+    .faq-item{border-bottom:1px solid var(--line)}
+    .faq-question{width:100%;display:flex;justify-content:space-between;align-items:center;gap:20px;text-align:left;background:none;border:0;padding:22px 0;font-size:14px;font-weight:700}
+    .faq-question span{font-size:22px;color:var(--red);transition:.25s}
+    .faq-answer{display:grid;grid-template-rows:0fr;transition:grid-template-rows .3s}
+    .faq-answer>div{overflow:hidden}
+    .faq-answer p{padding:0 40px 20px 0;color:#999;font-size:12px;line-height:1.9}
+    .faq-item.active .faq-answer{grid-template-rows:1fr}
+    .faq-item.active .faq-question span{transform:rotate(45deg)}
+    /* CTA */
+    .final-cta{padding:35px 0 110px}
+    .cta-panel{position:relative;overflow:hidden;text-align:center;padding:82px 28px;border:1px solid #383838;background:linear-gradient(135deg,#171717,#0b0b0b)}
+    .cta-panel:before{content:"";position:absolute;width:420px;height:420px;top:-300px;left:50%;transform:translateX(-50%);background:#ff294b33;filter:blur(90px);border-radius:50%}
+    .cta-panel>*{position:relative}
+    .cta-panel h2{font:800 clamp(43px,6vw,76px)/.98 var(--display);letter-spacing:-4px;margin:22px 0}
+    .cta-panel p{max-width:470px;margin:0 auto 28px;color:#aaa;font-size:13px;line-height:1.9}
+    /* Rodapé */
+    .footer{border-top:1px solid var(--line);padding:52px 0 24px}
+    .footer-top{display:grid;grid-template-columns:2fr 1fr 1fr;gap:45px;padding-bottom:48px}
+    .footer-about{max-width:330px}
+    .footer-about p{font-size:11px;line-height:1.9;color:#888;margin-top:17px}
+    .footer-col h4{font-size:10px;letter-spacing:1.5px;margin-bottom:18px}
+    .footer-col a{display:block;color:#888;font-size:11px;margin:12px 0;transition:.2s}
+    .footer-col a:hover{color:white}
+    .footer-bottom{border-top:1px solid var(--line);padding-top:20px;display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap;color:#777;font-size:9px;letter-spacing:.6px}
+    .footer-bottom b{color:var(--red)}
+    /* Animações */
+    .reveal{opacity:0;transform:translateY(25px);transition:opacity .7s ease,transform .7s ease}
+    .reveal.visible{opacity:1;transform:translateY(0)}
+    .delay-1{transition-delay:.12s}.delay-2{transition-delay:.24s}
+    @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}.reveal{opacity:1;transform:none}}
+    @media(max-width:900px){
+      .hero-note{right:24px;bottom:45px;width:195px}.manifesto{gap:38px}.manifesto-photo{height:490px}
+      .experience-grid{grid-template-columns:repeat(2,1fr)}.experience-card{height:300px}
+    }
+    @media(max-width:700px){
+      .container{width:min(100% - 36px,var(--max))}.header{height:68px}.brand{font-size:20px}.menu-toggle{display:block}
+      .nav-links{display:none;position:absolute;top:68px;left:0;right:0;background:#101010;padding:25px 20px 30px;flex-direction:column;align-items:stretch;gap:22px;border-bottom:1px solid #333}
+      .nav-links.open{display:flex}.nav-links a{font-size:13px}.nav-links .nav-cta{text-align:center}
+      .hero{min-height:760px;padding:125px 0 65px}.hero-bg{background:linear-gradient(90deg,#090909e8,#09090985),linear-gradient(0deg,#090909,transparent 65%),url('https://images.unsplash.com/photo-1470229722913-7c0e2dbbafd3?w=1000&q=85') center/cover,url('assets/festival-2.svg') center/cover}
+      .hero h1{font-size:clamp(57px,14vw,88px);letter-spacing:-4px;margin:25px 0}.hero-desc{font-size:13px;max-width:340px}
+      .hero-meta{gap:30px;margin-top:55px}.meta-item strong{font-size:22px}.hero-note{display:none}
+      .section{padding:82px 0}.section-head{display:block;margin-bottom:35px}.section-copy{margin-top:18px}
+      .experience-grid{gap:9px}.experience-card{height:245px}.experience-info{left:13px;right:13px;bottom:14px}.experience-info h3{font-size:19px}.experience-info p{font-size:10px}
+      .manifesto{grid-template-columns:1fr;gap:30px}.manifesto-photo{height:390px}.manifesto-text h2{font-size:48px}
+      .features-grid{grid-template-columns:1fr}.feature{min-height:205px;padding:27px}
+      .steps{grid-template-columns:1fr;gap:35px}.step p{max-width:100%}
+      .quote{padding:90px 0}.quote h2{font-size:35px}
+      .cta-panel{padding:58px 20px}.cta-panel h2{letter-spacing:-2px}
+      .footer-top{grid-template-columns:1fr 1fr;gap:30px}.footer-about{grid-column:1/-1}
+    }
+    @media(max-width:390px){.experience-card{height:215px}.experience-info h3{font-size:17px}.hero-actions .btn{width:100%}.footer-top{grid-template-columns:1fr}}
+
+    /* Acabamento premium e pré-carregamento */
+    .brand-mark{width:35px!important;height:42px!important;display:flex!important;align-items:center!important;justify-content:center!important;position:relative!important;border:0!important;border-radius:0!important;overflow:visible!important;background:transparent!important}
+    .brand-mark:after{display:none!important}
+    .brand-logo{width:100%;height:100%;display:block;overflow:visible}
+    .logo-flame{transform-origin:50% 50%;animation:logoPulse 3.2s ease-in-out infinite,logoGlow 3.2s ease-in-out infinite}
+    @keyframes logoPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.055)}}
+    @keyframes logoGlow{0%,100%{opacity:.9}50%{opacity:1}}
+    .preloader{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#050505;opacity:1;visibility:visible;transition:opacity .75s ease,visibility .75s ease}
+    .preloader.hidden{opacity:0;visibility:hidden;pointer-events:none}
+    .preloader:before,.preloader:after{content:"";position:absolute;width:min(70vw,520px);aspect-ratio:1;border-radius:50%;filter:blur(100px);pointer-events:none}
+    .preloader:before{background:#ff10251c;animation:loaderAura 3s ease-in-out infinite alternate}
+    .preloader:after{width:min(38vw,250px);background:#ff102510;animation:loaderAura 2.2s ease-in-out infinite alternate-reverse}
+    .preloader-content{position:relative;z-index:1;display:flex;align-items:center;flex-direction:column;gap:14px}
+    .preloader-symbol{width:76px;height:92px;overflow:visible;filter:drop-shadow(0 0 16px #ff102544);animation:loaderFloat 2.4s ease-in-out infinite}
+    .preloader-symbol .logo-flame{animation:loaderFlame 1.8s ease-in-out infinite alternate;transform-origin:50% 50%}
+    .preloader-wordmark{font:800 25px/1 var(--display);letter-spacing:-1.1px;color:#fff;margin-top:5px}
+    .preloader-wordmark span{color:var(--red)}
+    .preloader-caption{font-size:8px;letter-spacing:3px;color:#777;font-weight:700;margin-top:4px}
+    .preloader-track{width:150px;height:2px;background:#292929;margin-top:13px;overflow:hidden}
+    .preloader-track span{display:block;width:40%;height:100%;background:var(--red);box-shadow:0 0 12px #ff2545;animation:loaderLine 1.25s ease-in-out infinite}
+    @keyframes loaderLine{0%{transform:translateX(-110%)}100%{transform:translateX(360%)}}
+    @keyframes loaderFloat{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-7px) scale(1.035)}}
+    @keyframes loaderFlame{from{opacity:.72;filter:drop-shadow(0 0 2px #ff1025)}to{opacity:1;filter:drop-shadow(0 0 12px #ff1025)}}
+    @keyframes loaderAura{to{transform:scale(1.25);opacity:.55}}
+    .reading-progress{position:fixed;top:0;left:0;height:2px;width:0;z-index:1200;background:var(--red);box-shadow:0 0 12px #ff254588;pointer-events:none}
+    .header{transition:background .3s ease,border-color .3s ease,transform .3s ease}
+    .btn,.experience-card,.feature,.faq-question{ -webkit-tap-highlight-color:transparent }
+    .btn:focus-visible,.nav-links a:focus-visible,.faq-question:focus-visible,.menu-toggle:focus-visible{outline:2px solid var(--red);outline-offset:4px}
+    .experience-card,.feature{will-change:transform}
+    @media(prefers-reduced-motion:reduce){.preloader-symbol,.preloader-symbol .logo-flame,.preloader:before,.preloader:after,.preloader-track span{animation:none!important}.preloader-track span{width:100%}.logo-flame{animation:none!important}}
+
+  
+    /* Refinamento visual LOCALMATCH */
+    :root{--red:#ff1838;--red-dark:#c70f2d;--surface:#101012;--surface-2:#17171a}
+    body{background:#080809}
+    .container{width:min(1280px,calc(100% - 64px))}
+    .section{padding:132px 0}
+    .header{height:84px}
+    .brand{gap:13px}
+    .brand-mark{width:31px!important;height:43px!important;display:flex!important;align-items:center;justify-content:center;border:0!important;border-radius:0!important;overflow:visible!important;background:transparent!important;position:relative}
+    .brand-mark:after{display:none!important}
+    .brand-logo{width:27px;height:39px;display:block;overflow:visible}
+    .draw-logo{overflow:visible}
+    .logo-fill{opacity:.96;animation:logoFillCycle 4.8s cubic-bezier(.65,0,.35,1) infinite}
+    .logo-outline{opacity:1}
+    .logo-outline path{stroke-dasharray:var(--path-length,3200);stroke-dashoffset:var(--path-length,3200);animation:logoDrawCycle 4.8s cubic-bezier(.65,0,.35,1) infinite}
+    @keyframes logoDrawCycle{
+      0%,5%{stroke-dashoffset:var(--path-length,3200);opacity:1}
+      42%,54%{stroke-dashoffset:0;opacity:1}
+      91%,100%{stroke-dashoffset:calc(var(--path-length,3200) * -1);opacity:0}
+    }
+    @keyframes logoFillCycle{
+      0%,34%{opacity:0}
+      44%,76%{opacity:1}
+      96%,100%{opacity:0}
+    }
+    .preloader{background:radial-gradient(ellipse at 50% 46%,#1a080d 0%,#09090b 42%,#050506 78%);overflow:hidden}
+    .preloader:before{width:min(76vw,650px);background:#ff18381c;filter:blur(115px);animation:loaderAura 4s ease-in-out infinite alternate}
+    .preloader:after{width:min(48vw,340px);background:#ff183812;filter:blur(100px)}
+    .preloader-content{gap:18px}
+    .preloader-symbol{width:104px;height:148px;overflow:visible;filter:drop-shadow(0 0 28px #ff18384a);animation:none!important}
+    .preloader-symbol .logo-outline path{stroke-width:3.3}
+    .preloader-wordmark{font-size:29px;letter-spacing:-1.4px}
+    .preloader-caption{font-size:9px;letter-spacing:3.8px;color:#aaa}
+    .preloader-track{width:190px;height:3px;background:#292326;border-radius:9px;overflow:hidden}
+    .preloader-track span{width:35%;border-radius:9px;animation:loaderLine 1.35s cubic-bezier(.65,0,.35,1) infinite;box-shadow:0 0 18px #ff1838}
+    .preloader-content:after{content:"";width:5px;height:5px;border-radius:50%;background:var(--red);box-shadow:0 0 18px var(--red);animation:loaderDot 1.2s ease-in-out infinite alternate}
+    @keyframes loaderDot{to{opacity:.25;transform:scale(.65)}}
+    .hero{min-height:850px}
+    .hero-bg{filter:saturate(.78)}
+    .hero h1{font-size:clamp(76px,11vw,148px);letter-spacing:-.075em;line-height:.82}
+    .hero-desc{font-size:16px;max-width:520px}
+    .eyebrow{font-size:10px;letter-spacing:3.1px}
+    .btn{border-radius:4px;padding:17px 23px}
+    .btn-primary{box-shadow:0 8px 28px #ff18382a}
+    .section-head{margin-bottom:58px}
+    .section-title{font-size:clamp(42px,5.5vw,72px);letter-spacing:-.065em;line-height:.99}
+    .experiences{background:linear-gradient(180deg,#0c0c0e,#101012 55%,#0b0b0c)}
+    .experience-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:17px}
+    .experience-card{height:410px;border-radius:12px;border:1px solid #ffffff12;background:#171719;box-shadow:0 18px 48px #0006;isolation:isolate}
+    .experience-card img{position:absolute;inset:0;object-fit:cover;filter:brightness(.72) saturate(.86);transition:transform .9s cubic-bezier(.2,.7,.2,1),filter .6s}
+    .experience-card:before{content:"";position:absolute;z-index:1;inset:0;border:1px solid #ffffff10;border-radius:inherit;pointer-events:none}
+    .experience-card:after{inset:0;z-index:0;background:linear-gradient(180deg,#08080a00 20%,#08080a28 47%,#08080af2 100%)}
+    .experience-card:hover{transform:translateY(-9px);border-color:#ff294b80;box-shadow:0 24px 60px #0009,0 0 28px #ff183814}
+    .experience-card:hover img{transform:scale(1.09);filter:brightness(.9) saturate(1.08)}
+    .experience-info{left:23px;right:23px;bottom:24px}
+    .experience-info small{font-size:9px;letter-spacing:2.4px}
+    .experience-info h3{font-size:27px;letter-spacing:-.8px;margin:10px 0 8px}
+    .experience-info p{font-size:12px;color:#c9c9cb}
+    .manifesto-photo{border-radius:12px;overflow:hidden}
+    .manifesto-photo:after{content:"";position:absolute;inset:0;border:1px solid #ffffff20;pointer-events:none;border-radius:inherit}
+    .feature{transition:transform .35s,background .35s,box-shadow .35s}
+    .feature:hover{transform:translateY(-7px)}
+    .step{position:relative}
+    .step:before{content:"";position:absolute;top:-1px;left:0;width:42px;height:2px;background:var(--red);transition:width .35s}
+    .step:hover:before{width:100%}
+    .quote{background:radial-gradient(ellipse at 50% 50%,#281016 0%,#111012 48%,#09090a 100%)}
+    .cta-panel{border-radius:14px;background:radial-gradient(ellipse at 50% 0%,#281016,#121214 58%,#0d0d0f);box-shadow:0 30px 90px #0008}
+    .footer{background:#070708}
+    .reveal{transform:translateY(32px);filter:blur(3px)}
+    .reveal.visible{filter:blur(0)}
+    @media(max-width:900px){
+      .container{width:min(100% - 42px,1280px)}
+      .experience-card{height:340px}
+      .experience-info h3{font-size:23px}
+    }
+    @media(max-width:700px){
+      .container{width:calc(100% - 36px)}
+      .section{padding:88px 0}
+      .hero{min-height:780px}
+      .hero h1{font-size:clamp(60px,14vw,94px)}
+      .experience-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+      .experience-card{height:300px;border-radius:9px}
+      .experience-info{left:15px;right:15px;bottom:17px}
+      .experience-info h3{font-size:20px}
+      .experience-info p{font-size:10px}
+      .preloader-symbol{width:88px;height:126px}
+    }
+    @media(max-width:390px){
+      .experience-card{height:255px}
+      .experience-info h3{font-size:18px}
+    }
+    @media(prefers-reduced-motion:reduce){
+      .logo-fill,.logo-outline path{animation:none!important}
+      .logo-fill{opacity:1}
+      .logo-outline{opacity:0}
+    }
+
+
+
+    /* LOCALMATCH PLACES — experiência de descoberta de estabelecimentos */
+    .places-section{position:relative;overflow:hidden;background:radial-gradient(ellipse at 78% 48%,rgba(255,24,56,.11),transparent 43%),#09090b}
+    .places-container{display:grid;grid-template-columns:.88fr 1.12fr;align-items:center;gap:64px}
+    .places-intro{max-width:440px}
+    .places-intro .section-title{font-size:clamp(43px,5vw,66px);letter-spacing:-3px;line-height:.98;margin:19px 0 22px}
+    .places-intro>p{max-width:410px;color:#a3a3a8;font-size:14px;line-height:1.9}
+    .places-legend{display:flex;flex-direction:column;gap:12px;margin-top:27px}
+    .places-legend span{display:flex;align-items:center;gap:10px;color:#85858b;font-size:11px}
+    .legend-dot{width:7px;height:7px;border-radius:50%;background:#777;display:inline-block}
+    .legend-dot.online{background:var(--red);box-shadow:0 0 12px #ff294b88}
+    .places-feedback{min-height:58px;display:flex;align-items:center;margin-top:30px;padding:14px 16px;border-left:2px solid var(--red);background:rgba(255,255,255,.035);color:#c4c4c8;font-size:11px;line-height:1.7}
+    .places-saved{display:flex;flex-direction:column;gap:7px;margin-top:25px}
+    .places-saved span{color:#666;font-size:9px;font-weight:800;letter-spacing:2px}
+    .places-saved strong{color:#fff;font-size:13px}
+    .places-experience{width:100%;display:flex;flex-direction:column;align-items:center;min-width:0}
+    .places-card-area{position:relative;width:min(100%,430px);height:590px;perspective:1200px}
+    .places-card-stack{position:relative;width:100%;height:100%}
+    .place-card{position:absolute;inset:0;overflow:hidden;border:1px solid rgba(255,255,255,.16);border-radius:25px;background:radial-gradient(circle at 50% 20%,#51212c,#171216 60%,#080809);box-shadow:0 30px 80px #0009,0 0 35px #ff19300c;user-select:none;touch-action:none;cursor:grab;transform-origin:center;transition:transform .42s cubic-bezier(.2,.8,.2,1),opacity .42s ease,box-shadow .3s ease}
+    .place-card:active{cursor:grabbing}
+    .place-card.next-card{transform:scale(.94) translateY(13px);opacity:.42;filter:brightness(.55);pointer-events:none}
+    .place-card img.place-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;transition:opacity .3s ease,transform 1s ease;pointer-events:none}
+    .place-card.photo-fallback img.place-image{opacity:1}
+    .place-card.photo-fallback{background:radial-gradient(ellipse at 65% 24%,#813044 0%,#35151f 40%,#09090b 100%)}
+    .place-card:before{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(180deg,rgba(0,0,0,.36),transparent 24%,transparent 43%,rgba(0,0,0,.36) 62%,rgba(0,0,0,.94) 100%);pointer-events:none}
+    .place-photo-progress{position:absolute;z-index:3;top:15px;left:15px;right:15px;display:flex;gap:5px}
+    .place-photo-progress span{height:3px;flex:1;border-radius:10px;background:rgba(255,255,255,.38);overflow:hidden}
+    .place-photo-progress span.active{background:#ff294b;box-shadow:0 0 8px #ff294b88}
+    .place-demo-label{position:absolute;z-index:3;top:30px;left:17px;padding:7px 11px;border:1px solid #ffffff66;border-radius:30px;background:#0008;backdrop-filter:blur(10px);color:white;font-size:8px;font-weight:800;letter-spacing:1.5px}
+    .place-photo-count{position:absolute;z-index:3;top:34px;right:17px;color:#fff;font-size:10px;text-shadow:0 1px 8px #000}
+    .place-card-content{position:absolute;z-index:3;left:25px;right:25px;bottom:24px;pointer-events:none}
+    .place-category{color:#ff8195;font-size:10px;font-weight:800;letter-spacing:2px;text-transform:uppercase}
+    .place-card-content h3{margin:10px 0 8px;font:800 clamp(34px,4vw,49px)/.98 var(--display);letter-spacing:-1.8px;color:#fff}
+    .place-location{display:flex;align-items:center;gap:7px;color:#e4e4e5;font-size:11px;margin-bottom:14px}
+    .place-description{max-width:315px;color:#d0d0d3;font-size:12px;line-height:1.75}
+    .place-card-bottom{display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding-top:14px;border-top:1px solid #ffffff38}
+    .place-card-bottom span{color:#c0c0c2;font-size:9px;font-weight:800;letter-spacing:2px}
+    .place-card-bottom strong{display:grid;place-items:center;width:37px;height:37px;border:1px solid #ffffff88;border-radius:50%;color:white;font-size:18px}
+    .place-photo-hit{position:absolute;z-index:4;top:65px;bottom:205px;width:34%;border:0;background:transparent;cursor:pointer;touch-action:pan-y}
+    .place-photo-hit.left{left:0}.place-photo-hit.right{right:0}
+    .places-controls{display:flex;justify-content:center;align-items:center;gap:22px;margin-top:27px}
+    .place-action{width:58px;height:58px;display:grid;place-items:center;border:1px solid #ffffff33;border-radius:50%;background:#111114;color:#fff;font-size:25px;transition:transform .25s ease,border-color .25s ease,background .25s ease,color .25s ease;cursor:pointer}
+    .place-action:hover{transform:translateY(-4px) scale(1.05);border-color:#fff}
+    .place-action.pass:hover{color:#ff526c;border-color:#ff526c;box-shadow:0 8px 30px #ff294b22}
+    .place-action.like{width:65px;height:65px;border-color:#ff294b66;background:#ff294b;color:#fff;box-shadow:0 8px 30px #ff294b33}
+    .place-action.like:hover{background:#fff;color:#ff294b;box-shadow:0 8px 35px #ff294b55}
+    .places-hints{display:flex;justify-content:center;gap:32px;margin-top:15px}
+    .places-hints span{color:#68686d;font-size:8px;font-weight:800;letter-spacing:2px}
+    .places-disclaimer{width:min(1200px,calc(100% - 48px));margin:35px auto 0;color:#666;text-align:center;font-size:9px;letter-spacing:.4px}
+    .place-card.fly-left{transform:translate(-130%,30px) rotate(-18deg);opacity:0}
+    .place-card.fly-right{transform:translate(130%,30px) rotate(18deg);opacity:0}
+    .place-action:focus-visible,.place-photo-hit:focus-visible{outline:2px solid #ff526c;outline-offset:4px}
+    /* Marca tipográfica estática: LOCAL branco + MATCH vermelho. */
+    .brand-name,.brand-name *,.preloader-wordmark,.preloader-wordmark *{animation:none!important;transition:none!important;transform:none!important;background:none!important;-webkit-text-fill-color:currentColor!important}
+    .brand-name .word-local,.preloader-wordmark .word-local{color:#fff!important}
+    .brand-name .word-match,.preloader-wordmark .word-match{color:#ff294b!important}
+    @media(max-width:900px){.places-container{grid-template-columns:1fr;gap:42px}.places-intro{max-width:650px}.places-card-area{width:min(100%,430px);height:590px}}
+    @media(max-width:700px){.places-container{gap:35px}.places-intro .section-title{font-size:clamp(43px,11vw,58px)}.places-card-area{height:min(132vw,570px);min-height:440px}.place-card{border-radius:20px}.place-card-content{left:19px;right:19px;bottom:19px}.place-card-content h3{font-size:37px}.place-description{font-size:11px}.places-controls{gap:17px;margin-top:22px}.place-action{width:53px;height:53px}.place-action.like{width:61px;height:61px}.places-hints{gap:20px}}
+    @media(max-width:390px){.places-card-area{min-height:420px}.place-card-content h3{font-size:33px}.places-hints{gap:12px}.places-hints span{font-size:7px}}
+    @media(prefers-reduced-motion:reduce){.place-card,.place-action{transition:none!important}.place-card img.place-image{transition:none!important}}
+
+
+    /* Botão flutuante: retorno ao início da página */
+    .back-to-top{position:fixed;right:26px;bottom:26px;z-index:1500;width:52px;height:52px;display:grid;place-items:center;border:1px solid #ff294b88;border-radius:50%;background:rgba(12,12,14,.92);color:#ff294b;font:700 25px var(--display);box-shadow:0 8px 28px #0009,0 0 22px #ff294b22;backdrop-filter:blur(12px);cursor:pointer;opacity:0;visibility:hidden;transform:translateY(14px) scale(.9);transition:opacity .25s ease,visibility .25s ease,transform .25s ease,background .25s ease,color .25s ease}
+    .back-to-top.visible{opacity:1;visibility:visible;transform:translateY(0) scale(1)}
+    .back-to-top:hover{background:#ff294b;color:#fff;transform:translateY(-4px) scale(1.05);box-shadow:0 12px 35px #ff294b44}
+    .back-to-top:focus-visible{outline:2px solid #fff;outline-offset:4px}
+    @media(max-width:600px){.back-to-top{right:16px;bottom:16px;width:46px;height:46px}}
+    @media(prefers-reduced-motion:reduce){.back-to-top{transition:none}}
+
+  </style>
+</head>
+<body id="inicio">
+  <div class="preloader" id="preloader" aria-label="Carregando LOCALMATCH" role="status">
+    <div class="preloader-content">
+      <svg class="preloader-symbol draw-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 473" role="img" aria-label="Logo LOCALMATCH’S sendo desenhada" focusable="false"><defs><linearGradient id="lmg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4a4f"/><stop offset=".55" stop-color="#f0141f"/><stop offset="1" stop-color="#b8000c"/></linearGradient></defs>
+      <g class="logo-fill" fill-rule="evenodd"><path fill="url(#lmg1)" d="M124.7 5.5 L124.3 6.8 L131.0 12.8 L141.8 28.7 L146.3 39.3 L149.3 50.8 L149.3 71.7 L145.5 86.3 L140.0 100.2 L128.2 117.8 L117.2 127.8 L112.7 130.8 L105.8 133.7 L101.0 134.5 L94.7 133.7 L91.0 131.3 L88.0 127.2 L87.0 122.5 L87.0 117.7 L90.2 105.0 L94.7 95.7 L100.3 86.5 L100.2 85.7 L98.8 85.7 L60.8 115.7 L37.7 137.0 L27.7 149.0 L16.8 165.3 L11.5 175.3 L6.3 189.5 L2.8 203.5 L1.2 216.8 L1.2 229.5 L2.7 242.3 L5.0 252.5 L10.8 269.0 L20.7 288.3 L26.8 297.7 L46.2 322.8 L92.7 376.5 L120.2 411.3 L133.3 429.3 L132.5 430.3 L110.3 431.8 L98.5 433.5 L80.7 438.0 L76.5 439.8 L75.2 442.3 L71.2 445.5 L69.8 448.7 L70.8 451.8 L79.2 458.7 L95.2 463.5 L102.7 465.2 L129.0 468.0 L158.0 468.5 L181.8 466.8 L201.3 464.3 L210.8 462.0 L224.8 456.3 L228.3 452.5 L229.7 446.7 L225.3 441.7 L218.5 438.3 L203.3 432.8 L188.5 431.0 L186.2 429.8 L173.5 430.7 L168.3 429.2 L178.5 414.2 L206.8 377.3 L256.2 321.3 L267.5 307.2 L280.3 288.0 L289.8 269.0 L296.3 248.0 L298.2 238.3 L299.2 227.2 L298.8 214.5 L297.7 205.3 L295.0 193.0 L291.7 182.5 L287.2 171.5 L280.7 159.2 L270.7 144.2 L262.2 133.5 L250.8 121.5 L242.5 114.2 L241.3 114.5 L244.8 127.8 L245.7 143.0 L243.5 154.2 L240.5 160.8 L238.2 164.5 L233.8 169.0 L227.7 172.2 L220.2 172.2 L217.0 170.7 L214.2 168.0 L211.5 163.5 L210.0 156.0 L210.3 147.2 L213.7 122.5 L213.7 111.7 L212.5 100.8 L208.0 83.0 L199.7 65.2 L196.3 59.2 L187.0 46.2 L172.7 31.7 L159.0 21.8 L144.5 13.2 L132.2 7.5Z M205.2 447.8 L201.0 449.2 L199.8 448.3 L200.3 446.7 L198.2 445.8 L197.5 446.2 L197.3 448.3 L191.7 451.7 L172.5 454.2 L150.3 454.3 L142.8 453.2 L130.5 453.8 L117.8 452.8 L112.5 448.5 L111.3 446.2 L107.7 444.2 L113.2 441.8 L122.5 440.2 L140.2 439.2 L143.0 441.2 L149.8 449.0 L151.3 449.3 L160.3 439.0 L167.8 438.8 L180.2 440.0 L192.3 442.3 L199.0 444.5 L201.3 446.3Z M146.7 234.7 L158.5 235.0 L171.2 238.0 L183.5 243.3 L192.7 249.5 L201.2 257.8 L208.0 267.8 L212.7 278.5 L214.8 286.5 L215.3 293.3 L215.2 302.8 L213.5 312.3 L210.0 322.2 L205.5 331.7 L186.3 360.7 L151.3 407.3 L150.3 407.2 L122.2 369.3 L99.8 337.2 L94.7 328.5 L89.0 316.2 L86.3 306.0 L85.7 298.7 L86.3 286.7 L89.0 277.0 L96.2 263.2 L103.3 254.3 L111.5 247.2 L125.2 239.7 L135.8 236.2Z"/><path fill="#9a000b" fill-opacity=".4" d="M292.7 254.7 L291.3 252.3 L288.8 252.2 L284.5 255.2 L263.7 285.5 L252.0 310.2 L237.8 331.5 L203.7 362.7 L196.2 365.5 L188.8 362.3 L185.5 363.8 L156.5 402.3 L151.8 406.5 L149.2 406.2 L145.8 403.0 L109.5 353.5 L94.0 329.7 L86.7 312.3 L83.3 288.3 L72.8 290.0 L59.7 278.5 L51.2 274.8 L48.2 280.8 L48.2 296.2 L50.8 304.8 L82.5 348.7 L103.3 373.3 L141.5 412.5 L148.5 415.8 L158.3 416.7 L168.2 412.2 L195.8 389.3 L256.8 319.2 L280.8 285.3 L287.8 271.3Z M211.0 123.0 L209.2 124.0 L200.7 142.7 L184.2 164.0 L171.0 174.5 L138.2 193.8 L134.5 197.3 L137.7 201.8 L154.2 212.8 L163.2 226.0 L165.8 234.0 L185.5 243.3 L195.8 251.0 L204.8 261.2 L211.3 272.3 L215.8 287.7 L216.0 303.3 L213.3 316.0 L203.8 337.0 L203.8 340.5 L214.5 333.0 L250.5 299.8 L254.8 294.0 L251.5 286.5 L255.2 259.2 L246.3 236.3 L244.8 226.5 L232.8 209.2 L220.7 195.2 L218.3 187.3 L219.0 174.5 L210.2 161.7 L209.2 150.3 L211.7 129.7Z"/></g>
+      <g class="logo-outline" fill="none" stroke="#ff263f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M124.7 5.5 L124.3 6.8 L131.0 12.8 L141.8 28.7 L146.3 39.3 L149.3 50.8 L149.3 71.7 L145.5 86.3 L140.0 100.2 L128.2 117.8 L117.2 127.8 L112.7 130.8 L105.8 133.7 L101.0 134.5 L94.7 133.7 L91.0 131.3 L88.0 127.2 L87.0 122.5 L87.0 117.7 L90.2 105.0 L94.7 95.7 L100.3 86.5 L100.2 85.7 L98.8 85.7 L60.8 115.7 L37.7 137.0 L27.7 149.0 L16.8 165.3 L11.5 175.3 L6.3 189.5 L2.8 203.5 L1.2 216.8 L1.2 229.5 L2.7 242.3 L5.0 252.5 L10.8 269.0 L20.7 288.3 L26.8 297.7 L46.2 322.8 L92.7 376.5 L120.2 411.3 L133.3 429.3 L132.5 430.3 L110.3 431.8 L98.5 433.5 L80.7 438.0 L76.5 439.8 L75.2 442.3 L71.2 445.5 L69.8 448.7 L70.8 451.8 L79.2 458.7 L95.2 463.5 L102.7 465.2 L129.0 468.0 L158.0 468.5 L181.8 466.8 L201.3 464.3 L210.8 462.0 L224.8 456.3 L228.3 452.5 L229.7 446.7 L225.3 441.7 L218.5 438.3 L203.3 432.8 L188.5 431.0 L186.2 429.8 L173.5 430.7 L168.3 429.2 L178.5 414.2 L206.8 377.3 L256.2 321.3 L267.5 307.2 L280.3 288.0 L289.8 269.0 L296.3 248.0 L298.2 238.3 L299.2 227.2 L298.8 214.5 L297.7 205.3 L295.0 193.0 L291.7 182.5 L287.2 171.5 L280.7 159.2 L270.7 144.2 L262.2 133.5 L250.8 121.5 L242.5 114.2 L241.3 114.5 L244.8 127.8 L245.7 143.0 L243.5 154.2 L240.5 160.8 L238.2 164.5 L233.8 169.0 L227.7 172.2 L220.2 172.2 L217.0 170.7 L214.2 168.0 L211.5 163.5 L210.0 156.0 L210.3 147.2 L213.7 122.5 L213.7 111.7 L212.5 100.8 L208.0 83.0 L199.7 65.2 L196.3 59.2 L187.0 46.2 L172.7 31.7 L159.0 21.8 L144.5 13.2 L132.2 7.5Z M205.2 447.8 L201.0 449.2 L199.8 448.3 L200.3 446.7 L198.2 445.8 L197.5 446.2 L197.3 448.3 L191.7 451.7 L172.5 454.2 L150.3 454.3 L142.8 453.2 L130.5 453.8 L117.8 452.8 L112.5 448.5 L111.3 446.2 L107.7 444.2 L113.2 441.8 L122.5 440.2 L140.2 439.2 L143.0 441.2 L149.8 449.0 L151.3 449.3 L160.3 439.0 L167.8 438.8 L180.2 440.0 L192.3 442.3 L199.0 444.5 L201.3 446.3Z M146.7 234.7 L158.5 235.0 L171.2 238.0 L183.5 243.3 L192.7 249.5 L201.2 257.8 L208.0 267.8 L212.7 278.5 L214.8 286.5 L215.3 293.3 L215.2 302.8 L213.5 312.3 L210.0 322.2 L205.5 331.7 L186.3 360.7 L151.3 407.3 L150.3 407.2 L122.2 369.3 L99.8 337.2 L94.7 328.5 L89.0 316.2 L86.3 306.0 L85.7 298.7 L86.3 286.7 L89.0 277.0 L96.2 263.2 L103.3 254.3 L111.5 247.2 L125.2 239.7 L135.8 236.2Z"/></g>
+    </svg>
+      <div class="preloader-wordmark"><span class="word-local">LOCAL</span><span class="word-match">MATCH'S</span></div>
+      <div class="preloader-caption">PREPARANDO SUA EXPERIÊNCIA</div>
+      <div class="preloader-track"><span></span></div>
+    </div>
+  </div>
+  <div class="reading-progress" id="readingProgress" aria-hidden="true"></div>
+  <header class="header" id="header">
+    <div class="container nav">
+      <a href="#inicio" class="brand" aria-label="LOCALMATCH — início">
+        <span class="brand-mark"><svg class="brand-logo draw-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 473" role="img" aria-label="Símbolo LOCALMATCH’S" focusable="false"><defs><linearGradient id="lmg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4a4f"/><stop offset=".55" stop-color="#f0141f"/><stop offset="1" stop-color="#b8000c"/></linearGradient></defs>
+      <g class="logo-fill" fill-rule="evenodd"><path fill="url(#lmg2)" d="M124.7 5.5 L124.3 6.8 L131.0 12.8 L141.8 28.7 L146.3 39.3 L149.3 50.8 L149.3 71.7 L145.5 86.3 L140.0 100.2 L128.2 117.8 L117.2 127.8 L112.7 130.8 L105.8 133.7 L101.0 134.5 L94.7 133.7 L91.0 131.3 L88.0 127.2 L87.0 122.5 L87.0 117.7 L90.2 105.0 L94.7 95.7 L100.3 86.5 L100.2 85.7 L98.8 85.7 L60.8 115.7 L37.7 137.0 L27.7 149.0 L16.8 165.3 L11.5 175.3 L6.3 189.5 L2.8 203.5 L1.2 216.8 L1.2 229.5 L2.7 242.3 L5.0 252.5 L10.8 269.0 L20.7 288.3 L26.8 297.7 L46.2 322.8 L92.7 376.5 L120.2 411.3 L133.3 429.3 L132.5 430.3 L110.3 431.8 L98.5 433.5 L80.7 438.0 L76.5 439.8 L75.2 442.3 L71.2 445.5 L69.8 448.7 L70.8 451.8 L79.2 458.7 L95.2 463.5 L102.7 465.2 L129.0 468.0 L158.0 468.5 L181.8 466.8 L201.3 464.3 L210.8 462.0 L224.8 456.3 L228.3 452.5 L229.7 446.7 L225.3 441.7 L218.5 438.3 L203.3 432.8 L188.5 431.0 L186.2 429.8 L173.5 430.7 L168.3 429.2 L178.5 414.2 L206.8 377.3 L256.2 321.3 L267.5 307.2 L280.3 288.0 L289.8 269.0 L296.3 248.0 L298.2 238.3 L299.2 227.2 L298.8 214.5 L297.7 205.3 L295.0 193.0 L291.7 182.5 L287.2 171.5 L280.7 159.2 L270.7 144.2 L262.2 133.5 L250.8 121.5 L242.5 114.2 L241.3 114.5 L244.8 127.8 L245.7 143.0 L243.5 154.2 L240.5 160.8 L238.2 164.5 L233.8 169.0 L227.7 172.2 L220.2 172.2 L217.0 170.7 L214.2 168.0 L211.5 163.5 L210.0 156.0 L210.3 147.2 L213.7 122.5 L213.7 111.7 L212.5 100.8 L208.0 83.0 L199.7 65.2 L196.3 59.2 L187.0 46.2 L172.7 31.7 L159.0 21.8 L144.5 13.2 L132.2 7.5Z M205.2 447.8 L201.0 449.2 L199.8 448.3 L200.3 446.7 L198.2 445.8 L197.5 446.2 L197.3 448.3 L191.7 451.7 L172.5 454.2 L150.3 454.3 L142.8 453.2 L130.5 453.8 L117.8 452.8 L112.5 448.5 L111.3 446.2 L107.7 444.2 L113.2 441.8 L122.5 440.2 L140.2 439.2 L143.0 441.2 L149.8 449.0 L151.3 449.3 L160.3 439.0 L167.8 438.8 L180.2 440.0 L192.3 442.3 L199.0 444.5 L201.3 446.3Z M146.7 234.7 L158.5 235.0 L171.2 238.0 L183.5 243.3 L192.7 249.5 L201.2 257.8 L208.0 267.8 L212.7 278.5 L214.8 286.5 L215.3 293.3 L215.2 302.8 L213.5 312.3 L210.0 322.2 L205.5 331.7 L186.3 360.7 L151.3 407.3 L150.3 407.2 L122.2 369.3 L99.8 337.2 L94.7 328.5 L89.0 316.2 L86.3 306.0 L85.7 298.7 L86.3 286.7 L89.0 277.0 L96.2 263.2 L103.3 254.3 L111.5 247.2 L125.2 239.7 L135.8 236.2Z"/><path fill="#9a000b" fill-opacity=".4" d="M292.7 254.7 L291.3 252.3 L288.8 252.2 L284.5 255.2 L263.7 285.5 L252.0 310.2 L237.8 331.5 L203.7 362.7 L196.2 365.5 L188.8 362.3 L185.5 363.8 L156.5 402.3 L151.8 406.5 L149.2 406.2 L145.8 403.0 L109.5 353.5 L94.0 329.7 L86.7 312.3 L83.3 288.3 L72.8 290.0 L59.7 278.5 L51.2 274.8 L48.2 280.8 L48.2 296.2 L50.8 304.8 L82.5 348.7 L103.3 373.3 L141.5 412.5 L148.5 415.8 L158.3 416.7 L168.2 412.2 L195.8 389.3 L256.8 319.2 L280.8 285.3 L287.8 271.3Z M211.0 123.0 L209.2 124.0 L200.7 142.7 L184.2 164.0 L171.0 174.5 L138.2 193.8 L134.5 197.3 L137.7 201.8 L154.2 212.8 L163.2 226.0 L165.8 234.0 L185.5 243.3 L195.8 251.0 L204.8 261.2 L211.3 272.3 L215.8 287.7 L216.0 303.3 L213.3 316.0 L203.8 337.0 L203.8 340.5 L214.5 333.0 L250.5 299.8 L254.8 294.0 L251.5 286.5 L255.2 259.2 L246.3 236.3 L244.8 226.5 L232.8 209.2 L220.7 195.2 L218.3 187.3 L219.0 174.5 L210.2 161.7 L209.2 150.3 L211.7 129.7Z"/></g>
+      <g class="logo-outline" fill="none" stroke="#ff263f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M124.7 5.5 L124.3 6.8 L131.0 12.8 L141.8 28.7 L146.3 39.3 L149.3 50.8 L149.3 71.7 L145.5 86.3 L140.0 100.2 L128.2 117.8 L117.2 127.8 L112.7 130.8 L105.8 133.7 L101.0 134.5 L94.7 133.7 L91.0 131.3 L88.0 127.2 L87.0 122.5 L87.0 117.7 L90.2 105.0 L94.7 95.7 L100.3 86.5 L100.2 85.7 L98.8 85.7 L60.8 115.7 L37.7 137.0 L27.7 149.0 L16.8 165.3 L11.5 175.3 L6.3 189.5 L2.8 203.5 L1.2 216.8 L1.2 229.5 L2.7 242.3 L5.0 252.5 L10.8 269.0 L20.7 288.3 L26.8 297.7 L46.2 322.8 L92.7 376.5 L120.2 411.3 L133.3 429.3 L132.5 430.3 L110.3 431.8 L98.5 433.5 L80.7 438.0 L76.5 439.8 L75.2 442.3 L71.2 445.5 L69.8 448.7 L70.8 451.8 L79.2 458.7 L95.2 463.5 L102.7 465.2 L129.0 468.0 L158.0 468.5 L181.8 466.8 L201.3 464.3 L210.8 462.0 L224.8 456.3 L228.3 452.5 L229.7 446.7 L225.3 441.7 L218.5 438.3 L203.3 432.8 L188.5 431.0 L186.2 429.8 L173.5 430.7 L168.3 429.2 L178.5 414.2 L206.8 377.3 L256.2 321.3 L267.5 307.2 L280.3 288.0 L289.8 269.0 L296.3 248.0 L298.2 238.3 L299.2 227.2 L298.8 214.5 L297.7 205.3 L295.0 193.0 L291.7 182.5 L287.2 171.5 L280.7 159.2 L270.7 144.2 L262.2 133.5 L250.8 121.5 L242.5 114.2 L241.3 114.5 L244.8 127.8 L245.7 143.0 L243.5 154.2 L240.5 160.8 L238.2 164.5 L233.8 169.0 L227.7 172.2 L220.2 172.2 L217.0 170.7 L214.2 168.0 L211.5 163.5 L210.0 156.0 L210.3 147.2 L213.7 122.5 L213.7 111.7 L212.5 100.8 L208.0 83.0 L199.7 65.2 L196.3 59.2 L187.0 46.2 L172.7 31.7 L159.0 21.8 L144.5 13.2 L132.2 7.5Z M205.2 447.8 L201.0 449.2 L199.8 448.3 L200.3 446.7 L198.2 445.8 L197.5 446.2 L197.3 448.3 L191.7 451.7 L172.5 454.2 L150.3 454.3 L142.8 453.2 L130.5 453.8 L117.8 452.8 L112.5 448.5 L111.3 446.2 L107.7 444.2 L113.2 441.8 L122.5 440.2 L140.2 439.2 L143.0 441.2 L149.8 449.0 L151.3 449.3 L160.3 439.0 L167.8 438.8 L180.2 440.0 L192.3 442.3 L199.0 444.5 L201.3 446.3Z M146.7 234.7 L158.5 235.0 L171.2 238.0 L183.5 243.3 L192.7 249.5 L201.2 257.8 L208.0 267.8 L212.7 278.5 L214.8 286.5 L215.3 293.3 L215.2 302.8 L213.5 312.3 L210.0 322.2 L205.5 331.7 L186.3 360.7 L151.3 407.3 L150.3 407.2 L122.2 369.3 L99.8 337.2 L94.7 328.5 L89.0 316.2 L86.3 306.0 L85.7 298.7 L86.3 286.7 L89.0 277.0 L96.2 263.2 L103.3 254.3 L111.5 247.2 L125.2 239.7 L135.8 236.2Z"/></g>
+    </svg></span><span class="brand-name"><span class="word-local">LOCAL</span><span class="word-match">MATCH'S</span></span>
+      </a>
+      <button class="menu-toggle" id="menuToggle" aria-label="Abrir menu" aria-expanded="false">☰</button>
+      <nav class="nav-links" id="navLinks" aria-label="Navegação principal">
+        <a href="#experiencias">Experiências</a><a href="#conceito">O conceito</a><a href="#recursos">Recursos</a><a href="#como-funciona">Como funciona</a><a class="nav-cta" href="#contato">CONHEÇA O APP ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" id="inicio">
+      <div class="hero-bg"></div>
+      <div class="container">
+        <div class="hero-content">
+          <span class="eyebrow">A noite. As pessoas. As conexões.</span>
+          <h1>VIVA ALÉM<br>DA <span class="outline">NOITE.</span></h1>
+          <p class="hero-desc">Sua próxima conexão pode estar a poucos passos de você. Descubra quem está no mesmo bar que você e transforme momentos em histórias inesquecíveis.</p>
+          <div class="hero-actions">
+            <a href="https://localmatchs.vercel.app/" class="btn btn-primary">Abrir o app <span class="arrow">↗</span></a>
+            <a href="#experiencias" class="btn btn-ghost">Explore a experiência <span class="arrow">↓</span></a>
+          </div>
+          <div class="hero-meta">
+            <div class="meta-item"><strong>01 <span class="red">/</span></strong><span>Uma nova forma de conectar</span></div>
+            <div class="meta-item"><strong>∞</strong><span>Possibilidades pela frente</span></div>
+          </div>
+        </div>
+      </div>
+      <aside class="hero-note"><small>01 — Sua experiência</small><h3>Mais que uma noite.</h3><p>Conheça pessoas que compartilham o mesmo lugar, a mesma música e o mesmo momento.</p></aside>
+    </section>
+
+    <div class="ticker" aria-label="Descubra, conecte-se e viva experiências">
+      <div class="ticker-track">
+        <span>Descubra pessoas <b>✳</b> Encontre seu rolê <b>✳</b> Crie conexões reais <b>✳</b> Viva o momento <b>✳</b> Descubra pessoas <b>✳</b> Encontre seu rolê <b>✳</b> Crie conexões reais <b>✳</b> Viva o momento <b>✳</b></span>
+        <span aria-hidden="true">Descubra pessoas <b>✳</b> Encontre seu rolê <b>✳</b> Crie conexões reais <b>✳</b> Viva o momento <b>✳</b> Descubra pessoas <b>✳</b> Encontre seu rolê <b>✳</b> Crie conexões reais <b>✳</b> Viva o momento <b>✳</b></span>
+      </div>
+    </div>
+
+    <section class="section places-section" id="experiencias">
+      <div class="container places-container">
+        <div class="places-intro reveal">
+          <span class="eyebrow">LOCALMATCH'S PLACES</span>
+          <h2 class="section-title">Seu próximo<br>rolê está <span class="red">por aqui.</span></h2>
+          <p>Explore ambientes, veja fotos, conheça a vibe de cada lugar e escolha onde vai ser a noite. Seu próximo destino pode estar a poucos gestos de distância.</p>
+          <div class="places-legend"><span><i class="legend-dot online"></i> Lugares demonstrativos</span><span><i class="legend-dot"></i> Conteúdo ilustrativo</span></div>
+          <div class="places-feedback" id="placesFeedback" aria-live="polite">Descubra lugares incríveis para sua próxima experiência.</div>
+          <div class="places-saved"><span>SEUS FAVORITOS</span><strong id="savedCount">0 lugares salvos</strong></div>
+        </div>
+
+        <div class="places-experience reveal delay-1">
+          <div class="places-card-area" aria-label="Descoberta de estabelecimentos">
+            <div class="places-card-stack" id="placesCardStack" aria-live="polite"></div>
+          </div>
+          <div class="places-controls">
+            <button class="place-action pass" id="placePass" type="button" aria-label="Passar este lugar" title="Passar">×</button>
+            <button class="place-action like" id="placeLike" type="button" aria-label="Salvar lugar" title="Curtir">♥</button>
+          </div>
+          <div class="places-hints"><span>← PASSAR</span><span>CURTIR →</span></div>
+        </div>
+      </div>
+      <p class="places-disclaimer">Estabelecimentos e fotografias ilustrativos, utilizados apenas para demonstrar a experiência LOCALMATCH PLACES.</p>
+    </section>
+
+    <section class="section" id="conceito">
+      <div class="container manifesto">
+        <div class="manifesto-photo reveal"><img src="https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=1000&q=90" alt="Pessoas curtindo um show juntas"><span class="photo-tag">Uma nova forma de se conectar</span></div>
+        <div class="manifesto-text reveal delay-1">
+          <span class="eyebrow">O conceito LOCALMATCH</span>
+          <h2>Não é só dar match.<br>É sobre <span class="red">viver.</span></h2>
+          <p>Os aplicativos tradicionais conectam pessoas por meio de telas. O LOCALMATCH nasceu com uma ideia diferente: aproximar pessoas que estão compartilhando o mesmo ambiente, a mesma festa e o mesmo momento.</p>
+          <p>Acreditamos que as melhores conexões podem acontecer fora da tela. A tecnologia entra para facilitar o primeiro passo — o resto acontece na vida real.</p>
+          <div class="manifesto-points">
+            <div class="manifesto-point">Conexões com contexto <span>↗</span></div>
+            <div class="manifesto-point">Experiências perto de você <span>↗</span></div>
+            <div class="manifesto-point">Pessoas e interesses em comum <span>↗</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section features" id="recursos">
+      <div class="container">
+        <div class="section-head reveal">
+          <div><span class="eyebrow">Feito para aproximar</span><h2 class="section-title">Uma experiência.<br>Novas possibilidades.</h2></div>
+          <p class="section-copy">Recursos pensados para ajudar você a descobrir pessoas, explorar eventos e transformar encontros casuais em conexões.</p>
+        </div>
+        <div class="features-grid">
+          <article class="feature reveal"><span class="feature-number">01 / DESCOBRIR</span><div class="feature-icon">⌖</div><h3>Descubra pessoas</h3><p>Faça check-in pelo QR Code do bar e veja quem está no mesmo lugar que você, agora.</p></article>
+          <article class="feature reveal delay-1"><span class="feature-number">02 / CONECTAR</span><div class="feature-icon">♡</div><h3>Conexões mútuas</h3><p>Demonstre interesse e descubra quando outra pessoa também quer conhecer você.</p></article>
+          <article class="feature reveal delay-2"><span class="feature-number">03 / NO BAR</span><div class="feature-icon">✳</div><h3>Mande um drink</h3><p>Escolha uma bebida do cardápio e o garçom entrega para a pessoa. Um jeito leve de puxar assunto.</p></article>
+          <article class="feature reveal"><span class="feature-number">04 / CONVERSAS</span><div class="feature-icon">◌</div><h3>Converse</h3><p>Depois de uma conexão, comece uma conversa e combine de aproveitar a experiência.</p></article>
+          <article class="feature reveal delay-1"><span class="feature-number">05 / PERFIL</span><div class="feature-icon">◉</div><h3>Mostre quem você é</h3><p>Apresente sua personalidade, seus interesses e o que faz seu estilo ser único.</p></article>
+          <article class="feature reveal delay-2"><span class="feature-number">06 / CONTROLE</span><div class="feature-icon">◇</div><h3>Privacidade</h3><p>Tenha controle sobre suas interações e suas preferências de descoberta.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="como-funciona">
+      <div class="container">
+        <div class="section-head reveal">
+          <div><span class="eyebrow">Simples assim</span><h2 class="section-title">A conexão começa<br>com um primeiro passo.</h2></div>
+          <p class="section-copy">Uma experiência intuitiva, criada para acompanhar sua vida social e aproximar você de novas possibilidades.</p>
+        </div>
+        <div class="steps">
+          <article class="step reveal"><div class="step-num">01</div><h3>Entre na experiência</h3><p>Crie seu perfil, configure suas preferências e prepare-se para descobrir o universo LOCALMATCH.</p></article>
+          <article class="step reveal delay-1"><div class="step-num">02</div><h3>Explore ao seu redor</h3><p>Faça check-in no bar parceiro e descubra quem está curtindo o mesmo lugar que você.</p></article>
+          <article class="step reveal delay-2"><div class="step-num">03</div><h3>Faça uma conexão</h3><p>Quando o interesse for recíproco, a conversa abre por 30 minutos. Depois, o melhor é ir falar pessoalmente.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="quote">
+      <div class="container quote-inner reveal">
+        <div class="quote-mark">“</div>
+        <h2>As melhores histórias não começam com um deslizar de tela. Começam quando você <span class="red">vai viver.</span></h2>
+        <p>LOCALMATCH'S — Conexões que vão além da noite.</p>
+      </div>
+    </section>
+
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="section-head reveal"><div><span class="eyebrow">Ficou com dúvidas?</span><h2 class="section-title">Perguntas<br>frequentes.</h2></div><p class="section-copy">Respondemos aqui algumas das principais dúvidas sobre a proposta do LOCALMATCH.</p></div>
+        <div class="faq reveal">
+          <div class="faq-item"><button class="faq-question" aria-expanded="false">O que é o LOCALMATCH?<span>+</span></button><div class="faq-answer"><div><p>É uma plataforma de relacionamento que busca aproximar pessoas que estão no mesmo bar, na mesma festa, no mesmo momento. Só aparece para você quem fez check-in no mesmo lugar.</p></div></div></div>
+          <div class="faq-item"><button class="faq-question" aria-expanded="false">Como funcionam as conexões?<span>+</span></button><div class="faq-answer"><div><p>Você demonstra interesse em um perfil. Quando o interesse é recíproco, acontece uma conexão e a conversa pode começar.</p></div></div></div>
+          <div class="faq-item"><button class="faq-question" aria-expanded="false">O LOCALMATCH é apenas para festas?<span>+</span></button><div class="faq-answer"><div><p>A proposta é conectar pessoas no contexto de festas e eventos locais, aproximando quem compartilha o mesmo ambiente e interesses.</p></div></div></div>
+          <div class="faq-item"><button class="faq-question" aria-expanded="false">Onde posso baixar o aplicativo?<span>+</span></button><div class="faq-answer"><div><p>Não precisa baixar nada: o LOCALMATCH’S funciona direto no navegador do celular, em <a href="https://localmatchs.vercel.app/">localmatchs.vercel.app</a>. Se quiser, adicione à tela inicial e ele abre como um app.</p></div></div></div>
+          <div class="faq-item"><button class="faq-question" aria-expanded="false">Como posso falar com a equipe?<span>+</span></button><div class="faq-answer"><div><p>Envie uma mensagem para <a href="mailto:localmatchsbr@gmail.com">localmatchsbr@gmail.com</a>. A equipe poderá orientar você sobre novidades e informações do projeto.</p></div></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="final-cta" id="contato">
+      <div class="container">
+        <div class="cta-panel reveal">
+          <span class="eyebrow">Sua próxima história começa aqui</span>
+          <h2>A NOITE É<br><span class="red">SUA.</span></h2>
+          <p>Descubra uma nova maneira de conhecer pessoas, explorar lugares e viver momentos que fazem a diferença.</p>
+          <a class="btn btn-primary" href="mailto:localmatchsbr@gmail.com?subject=Quero%20conhecer%20o%20LOCALMATCH">Fale com o LOCALMATCH <span class="arrow">↗</span></a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-top">
+        <div class="footer-about"><a href="#inicio" class="brand"><span class="brand-mark"><svg class="brand-logo draw-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 473" role="img" aria-label="Símbolo LOCALMATCH’S" focusable="false"><defs><linearGradient id="lmg3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4a4f"/><stop offset=".55" stop-color="#f0141f"/><stop offset="1" stop-color="#b8000c"/></linearGradient></defs>
+      <g class="logo-fill" fill-rule="evenodd"><path fill="url(#lmg3)" d="M124.7 5.5 L124.3 6.8 L131.0 12.8 L141.8 28.7 L146.3 39.3 L149.3 50.8 L149.3 71.7 L145.5 86.3 L140.0 100.2 L128.2 117.8 L117.2 127.8 L112.7 130.8 L105.8 133.7 L101.0 134.5 L94.7 133.7 L91.0 131.3 L88.0 127.2 L87.0 122.5 L87.0 117.7 L90.2 105.0 L94.7 95.7 L100.3 86.5 L100.2 85.7 L98.8 85.7 L60.8 115.7 L37.7 137.0 L27.7 149.0 L16.8 165.3 L11.5 175.3 L6.3 189.5 L2.8 203.5 L1.2 216.8 L1.2 229.5 L2.7 242.3 L5.0 252.5 L10.8 269.0 L20.7 288.3 L26.8 297.7 L46.2 322.8 L92.7 376.5 L120.2 411.3 L133.3 429.3 L132.5 430.3 L110.3 431.8 L98.5 433.5 L80.7 438.0 L76.5 439.8 L75.2 442.3 L71.2 445.5 L69.8 448.7 L70.8 451.8 L79.2 458.7 L95.2 463.5 L102.7 465.2 L129.0 468.0 L158.0 468.5 L181.8 466.8 L201.3 464.3 L210.8 462.0 L224.8 456.3 L228.3 452.5 L229.7 446.7 L225.3 441.7 L218.5 438.3 L203.3 432.8 L188.5 431.0 L186.2 429.8 L173.5 430.7 L168.3 429.2 L178.5 414.2 L206.8 377.3 L256.2 321.3 L267.5 307.2 L280.3 288.0 L289.8 269.0 L296.3 248.0 L298.2 238.3 L299.2 227.2 L298.8 214.5 L297.7 205.3 L295.0 193.0 L291.7 182.5 L287.2 171.5 L280.7 159.2 L270.7 144.2 L262.2 133.5 L250.8 121.5 L242.5 114.2 L241.3 114.5 L244.8 127.8 L245.7 143.0 L243.5 154.2 L240.5 160.8 L238.2 164.5 L233.8 169.0 L227.7 172.2 L220.2 172.2 L217.0 170.7 L214.2 168.0 L211.5 163.5 L210.0 156.0 L210.3 147.2 L213.7 122.5 L213.7 111.7 L212.5 100.8 L208.0 83.0 L199.7 65.2 L196.3 59.2 L187.0 46.2 L172.7 31.7 L159.0 21.8 L144.5 13.2 L132.2 7.5Z M205.2 447.8 L201.0 449.2 L199.8 448.3 L200.3 446.7 L198.2 445.8 L197.5 446.2 L197.3 448.3 L191.7 451.7 L172.5 454.2 L150.3 454.3 L142.8 453.2 L130.5 453.8 L117.8 452.8 L112.5 448.5 L111.3 446.2 L107.7 444.2 L113.2 441.8 L122.5 440.2 L140.2 439.2 L143.0 441.2 L149.8 449.0 L151.3 449.3 L160.3 439.0 L167.8 438.8 L180.2 440.0 L192.3 442.3 L199.0 444.5 L201.3 446.3Z M146.7 234.7 L158.5 235.0 L171.2 238.0 L183.5 243.3 L192.7 249.5 L201.2 257.8 L208.0 267.8 L212.7 278.5 L214.8 286.5 L215.3 293.3 L215.2 302.8 L213.5 312.3 L210.0 322.2 L205.5 331.7 L186.3 360.7 L151.3 407.3 L150.3 407.2 L122.2 369.3 L99.8 337.2 L94.7 328.5 L89.0 316.2 L86.3 306.0 L85.7 298.7 L86.3 286.7 L89.0 277.0 L96.2 263.2 L103.3 254.3 L111.5 247.2 L125.2 239.7 L135.8 236.2Z"/><path fill="#9a000b" fill-opacity=".4" d="M292.7 254.7 L291.3 252.3 L288.8 252.2 L284.5 255.2 L263.7 285.5 L252.0 310.2 L237.8 331.5 L203.7 362.7 L196.2 365.5 L188.8 362.3 L185.5 363.8 L156.5 402.3 L151.8 406.5 L149.2 406.2 L145.8 403.0 L109.5 353.5 L94.0 329.7 L86.7 312.3 L83.3 288.3 L72.8 290.0 L59.7 278.5 L51.2 274.8 L48.2 280.8 L48.2 296.2 L50.8 304.8 L82.5 348.7 L103.3 373.3 L141.5 412.5 L148.5 415.8 L158.3 416.7 L168.2 412.2 L195.8 389.3 L256.8 319.2 L280.8 285.3 L287.8 271.3Z M211.0 123.0 L209.2 124.0 L200.7 142.7 L184.2 164.0 L171.0 174.5 L138.2 193.8 L134.5 197.3 L137.7 201.8 L154.2 212.8 L163.2 226.0 L165.8 234.0 L185.5 243.3 L195.8 251.0 L204.8 261.2 L211.3 272.3 L215.8 287.7 L216.0 303.3 L213.3 316.0 L203.8 337.0 L203.8 340.5 L214.5 333.0 L250.5 299.8 L254.8 294.0 L251.5 286.5 L255.2 259.2 L246.3 236.3 L244.8 226.5 L232.8 209.2 L220.7 195.2 L218.3 187.3 L219.0 174.5 L210.2 161.7 L209.2 150.3 L211.7 129.7Z"/></g>
+      <g class="logo-outline" fill="none" stroke="#ff263f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M124.7 5.5 L124.3 6.8 L131.0 12.8 L141.8 28.7 L146.3 39.3 L149.3 50.8 L149.3 71.7 L145.5 86.3 L140.0 100.2 L128.2 117.8 L117.2 127.8 L112.7 130.8 L105.8 133.7 L101.0 134.5 L94.7 133.7 L91.0 131.3 L88.0 127.2 L87.0 122.5 L87.0 117.7 L90.2 105.0 L94.7 95.7 L100.3 86.5 L100.2 85.7 L98.8 85.7 L60.8 115.7 L37.7 137.0 L27.7 149.0 L16.8 165.3 L11.5 175.3 L6.3 189.5 L2.8 203.5 L1.2 216.8 L1.2 229.5 L2.7 242.3 L5.0 252.5 L10.8 269.0 L20.7 288.3 L26.8 297.7 L46.2 322.8 L92.7 376.5 L120.2 411.3 L133.3 429.3 L132.5 430.3 L110.3 431.8 L98.5 433.5 L80.7 438.0 L76.5 439.8 L75.2 442.3 L71.2 445.5 L69.8 448.7 L70.8 451.8 L79.2 458.7 L95.2 463.5 L102.7 465.2 L129.0 468.0 L158.0 468.5 L181.8 466.8 L201.3 464.3 L210.8 462.0 L224.8 456.3 L228.3 452.5 L229.7 446.7 L225.3 441.7 L218.5 438.3 L203.3 432.8 L188.5 431.0 L186.2 429.8 L173.5 430.7 L168.3 429.2 L178.5 414.2 L206.8 377.3 L256.2 321.3 L267.5 307.2 L280.3 288.0 L289.8 269.0 L296.3 248.0 L298.2 238.3 L299.2 227.2 L298.8 214.5 L297.7 205.3 L295.0 193.0 L291.7 182.5 L287.2 171.5 L280.7 159.2 L270.7 144.2 L262.2 133.5 L250.8 121.5 L242.5 114.2 L241.3 114.5 L244.8 127.8 L245.7 143.0 L243.5 154.2 L240.5 160.8 L238.2 164.5 L233.8 169.0 L227.7 172.2 L220.2 172.2 L217.0 170.7 L214.2 168.0 L211.5 163.5 L210.0 156.0 L210.3 147.2 L213.7 122.5 L213.7 111.7 L212.5 100.8 L208.0 83.0 L199.7 65.2 L196.3 59.2 L187.0 46.2 L172.7 31.7 L159.0 21.8 L144.5 13.2 L132.2 7.5Z M205.2 447.8 L201.0 449.2 L199.8 448.3 L200.3 446.7 L198.2 445.8 L197.5 446.2 L197.3 448.3 L191.7 451.7 L172.5 454.2 L150.3 454.3 L142.8 453.2 L130.5 453.8 L117.8 452.8 L112.5 448.5 L111.3 446.2 L107.7 444.2 L113.2 441.8 L122.5 440.2 L140.2 439.2 L143.0 441.2 L149.8 449.0 L151.3 449.3 L160.3 439.0 L167.8 438.8 L180.2 440.0 L192.3 442.3 L199.0 444.5 L201.3 446.3Z M146.7 234.7 L158.5 235.0 L171.2 238.0 L183.5 243.3 L192.7 249.5 L201.2 257.8 L208.0 267.8 L212.7 278.5 L214.8 286.5 L215.3 293.3 L215.2 302.8 L213.5 312.3 L210.0 322.2 L205.5 331.7 L186.3 360.7 L151.3 407.3 L150.3 407.2 L122.2 369.3 L99.8 337.2 L94.7 328.5 L89.0 316.2 L86.3 306.0 L85.7 298.7 L86.3 286.7 L89.0 277.0 L96.2 263.2 L103.3 254.3 L111.5 247.2 L125.2 239.7 L135.8 236.2Z"/></g>
+    </svg></span><span class="brand-name"><span class="word-local">LOCAL</span><span class="word-match">MATCH'S</span></span></a><p>Conexões que vão além da noite. Uma nova maneira de descobrir pessoas no mesmo bar que você e criar histórias na vida real.</p></div>
+        <div class="footer-col"><h4>EXPLORE</h4><a href="#experiencias">Experiências</a><a href="#conceito">O conceito</a><a href="#recursos">Recursos</a><a href="#como-funciona">Como funciona</a></div>
+        <div class="footer-col"><h4>LOCALMATCH</h4><a href="#faq">Perguntas frequentes</a><a href="mailto:localmatchsbr@gmail.com">Contato</a><a href="https://localmatchs.vercel.app/">Abrir o app</a></div>
+        <div class="footer-col"><h4>LEGAL</h4><a href="/privacidade.html">Privacidade</a><a href="/termos.html">Termos de uso</a><a href="/contato.html">Contato</a></div>
+      </div>
+      <div class="footer-bottom"><span>© <span id="year"></span> LOCALMATCH'S. TODOS OS DIREITOS RESERVADOS.</span><span>FEITO PARA CONECTAR <b>♥</b></span></div>
+    </div>
+  </footer>
+
+  <button class="back-to-top" id="backToTop" aria-label="Voltar ao topo" title="Voltar ao topo">↑</button>
+
+  <script>
+    const header = document.getElementById('header');
+    const menuToggle = document.getElementById('menuToggle');
+    const navLinks = document.getElementById('navLinks');
+
+    window.addEventListener('scroll', () => {
+      header.classList.toggle('scrolled', window.scrollY > 24);
+    }, { passive: true });
+
+    menuToggle.addEventListener('click', () => {
+      const isOpen = navLinks.classList.toggle('open');
+      menuToggle.textContent = isOpen ? '✕' : '☰';
+      menuToggle.setAttribute('aria-expanded', String(isOpen));
+      menuToggle.setAttribute('aria-label', isOpen ? 'Fechar menu' : 'Abrir menu');
+    });
+
+    navLinks.querySelectorAll('a').forEach(link => {
+      link.addEventListener('click', () => {
+        navLinks.classList.remove('open');
+        menuToggle.textContent = '☰';
+        menuToggle.setAttribute('aria-expanded', 'false');
+      });
+    });
+
+    document.querySelectorAll('.faq-question').forEach(button => {
+      button.addEventListener('click', () => {
+        const item = button.closest('.faq-item');
+        const wasOpen = item.classList.contains('active');
+        document.querySelectorAll('.faq-item').forEach(entry => {
+          entry.classList.remove('active');
+          entry.querySelector('.faq-question').setAttribute('aria-expanded', 'false');
+        });
+        if (!wasOpen) {
+          item.classList.add('active');
+          button.setAttribute('aria-expanded', 'true');
+        }
+      });
+    });
+
+    const revealObserver = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('visible');
+          revealObserver.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12 });
+    document.querySelectorAll('.reveal').forEach(element => revealObserver.observe(element));
+
+
+    document.getElementById('year').textContent = new Date().getFullYear();
+
+    // Botão voltar ao topo + barra de progresso da página.
+    const backToTop = document.getElementById('backToTop');
+    const progressBar = document.querySelector('.reading-progress');
+    const updateScrollUI = () => {
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      const progress = maxScroll > 0 ? (window.scrollY / maxScroll) * 100 : 0;
+      if (progressBar) progressBar.style.width = progress + '%';
+      if (backToTop) backToTop.classList.toggle('visible', window.scrollY > 520);
+    };
+    window.addEventListener('scroll', updateScrollUI, { passive: true });
+    updateScrollUI();
+    backToTop?.addEventListener('click', () => window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' }));
+
+    // LOCALMATCH PLACES: descoberta demonstrativa de estabelecimentos.
+    const places = [
+      {name:'Pulse Festival',category:'Festival · Música ao vivo',location:'Anhembi · São Paulo',description:'Palcos, experiências imersivas e uma programação feita para descobrir novos sons.',photos:['https://images.unsplash.com/photo-1459749411175-04bf5292ceea?w=1100&q=90','https://images.unsplash.com/photo-1470229722913-7c0e2dbbafd3?w=1100&q=90','https://images.unsplash.com/photo-1501386761578-eac5c94b800a?w=1100&q=90'],fallbacks:['assets/festival-1.svg','assets/festival-2.svg','assets/festival-3.svg']},
+      {name:'Casa Nômade',category:'Bar · Música e gastronomia',location:'Vila Madalena · São Paulo',description:'Um ambiente descontraído, bons drinks, música e uma atmosfera perfeita para encontrar os amigos.',photos:['https://images.unsplash.com/photo-1514933651103-005eec06c04b?w=1100&q=90','https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1100&q=90','https://images.unsplash.com/photo-1515003197210-e0cd7184f8b5?w=1100&q=90'],fallbacks:['assets/bar-1.svg','assets/bar-2.svg','assets/bar-3.svg']},
+      {name:'Skyline Club',category:'Casa noturna · Eletrônica',location:'Pinheiros · São Paulo',description:'Luzes, DJs e uma pista preparada para quem gosta de aproveitar a noite até o fim.',photos:['https://images.unsplash.com/photo-1571266028243-d220c9c3b7e0?w=1100&q=90','https://images.unsplash.com/photo-1566737236500-c8ac43014a8e?w=1100&q=90','https://images.unsplash.com/photo-1574391884720-bbc3740c59d1?w=1100&q=90'],fallbacks:['assets/club-1.svg','assets/club-2.svg','assets/club-3.svg']},
+      {name:'Terraço 360',category:'Lounge · Rooftop',location:'Centro · São Paulo',description:'Vista panorâmica, ambiente elegante e música para curtir a cidade de outro ângulo.',photos:['https://images.unsplash.com/photo-1519608487953-e999c86e7455?w=1100&q=90','https://images.unsplash.com/photo-1514933651103-005eec06c04b?w=1100&q=90','https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1100&q=90'],fallbacks:['assets/rooftop-1.svg','assets/rooftop-2.svg','assets/rooftop-3.svg']},
+      {name:'Open Air',category:'Festa · Experiência ao ar livre',location:'Parque Villa-Lobos · São Paulo',description:'Uma experiência ao ar livre com música, encontros e boas vibrações.',photos:['https://images.unsplash.com/photo-1506157786151-b8491531f063?w=1100&q=90','https://images.unsplash.com/photo-1501386761578-eac5c94b800a?w=1100&q=90','https://images.unsplash.com/photo-1459749411175-04bf5292ceea?w=1100&q=90'],fallbacks:['assets/openair-1.svg','assets/openair-2.svg','assets/openair-3.svg']}
+    ];
+    const placesStack=document.getElementById('placesCardStack');
+    const placesFeedback=document.getElementById('placesFeedback');
+    const savedCountElement=document.getElementById('savedCount');
+    const placePass=document.getElementById('placePass');
+    const placeLike=document.getElementById('placeLike');
+    const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let placeIndex=0, placePhotoTimer=null, placeDrag=null;
+    const savedPlaces=new Set();
+
+    function updateSavedPlaces(){
+      if(savedCountElement) savedCountElement.textContent=`${savedPlaces.size} ${savedPlaces.size===1?'lugar salvo':'lugares salvos'}`;
+    }
+    function placeMessage(message){if(placesFeedback) placesFeedback.textContent=message;}
+    function createPlaceCard(place,isNext=false){
+      const card=document.createElement('article');
+      card.className='place-card'+(isNext?' next-card':'');
+      card.setAttribute('aria-label',`Estabelecimento demonstrativo: ${place.name}`);
+      card.dataset.photoIndex='0';
+      const image=document.createElement('img');
+      image.className='place-image';image.src=place.fallbacks[0];image.alt=`Fotografia demonstrativa do ambiente de ${place.name}`;image.draggable=false;
+      const firstRemotePhoto=new Image();firstRemotePhoto.onload=()=>{if(image.isConnected&&Number(card.dataset.photoIndex||0)===0)image.src=place.photos[0];};firstRemotePhoto.src=place.photos[0];
+      const progress=document.createElement('div');progress.className='place-photo-progress';
+      place.photos.forEach((_,i)=>{const bar=document.createElement('span');if(i===0)bar.classList.add('active');progress.append(bar);});
+      const label=document.createElement('span');label.className='place-demo-label';label.textContent='EXEMPLO';
+      const count=document.createElement('span');count.className='place-photo-count';count.textContent=`01 / ${String(place.photos.length).padStart(2,'0')}`;
+      const content=document.createElement('div');content.className='place-card-content';
+      const category=document.createElement('span');category.className='place-category';category.textContent=place.category;
+      const title=document.createElement('h3');title.textContent=place.name;
+      const location=document.createElement('div');location.className='place-location';location.textContent='⌖ '+place.location;
+      const description=document.createElement('p');description.className='place-description';description.textContent=place.description;
+      const bottom=document.createElement('div');bottom.className='place-card-bottom';
+      const bottomLabel=document.createElement('span');bottomLabel.textContent='LOCALMATCH PLACES';
+      const arrow=document.createElement('strong');arrow.textContent='↗';bottom.append(bottomLabel,arrow);
+      content.append(category,title,location,description,bottom);
+      const previous=document.createElement('button');previous.type='button';previous.className='place-photo-hit left';previous.setAttribute('aria-label','Fotografia anterior');
+      const next=document.createElement('button');next.type='button';next.className='place-photo-hit right';next.setAttribute('aria-label','Próxima fotografia');
+      previous.addEventListener('click',e=>{e.stopPropagation();changePlacePhoto(card,place,-1);restartPlaceTimer();});
+      next.addEventListener('click',e=>{e.stopPropagation();changePlacePhoto(card,place,1);restartPlaceTimer();});
+      card.append(image,progress,label,count,previous,next,content);
+      if(!isNext)attachPlaceGestures(card);
+      return card;
+    }
+    function changePlacePhoto(card,place,direction=1){
+      if(!card||!card.isConnected)return;
+      let index=Number(card.dataset.photoIndex||0);
+      index=(index+direction+place.photos.length)%place.photos.length;
+      card.dataset.photoIndex=String(index);
+      const image=card.querySelector('.place-image');
+      const bars=card.querySelectorAll('.place-photo-progress span');
+      const count=card.querySelector('.place-photo-count');
+      image.style.opacity='0.2';
+      window.setTimeout(()=>{
+        if(!image.isConnected)return;
+        card.classList.remove('photo-fallback');
+        image.src=place.fallbacks[index]||place.fallbacks[0];
+        image.alt=`Fotografia demonstrativa ${index+1} de ${place.name}`;image.style.opacity='1';
+        const remotePhoto=new Image();remotePhoto.onload=()=>{if(image.isConnected&&Number(card.dataset.photoIndex)===index)image.src=place.photos[index];};remotePhoto.src=place.photos[index];
+      },reducedMotion?0:130);
+      bars.forEach((bar,i)=>bar.classList.toggle('active',i===index));
+      if(count)count.textContent=`${String(index+1).padStart(2,'0')} / ${String(place.photos.length).padStart(2,'0')}`;
+    }
+    function stopPlaceTimer(){if(placePhotoTimer){clearInterval(placePhotoTimer);placePhotoTimer=null;}}
+    function startPlaceTimer(){
+      stopPlaceTimer();if(reducedMotion)return;
+      placePhotoTimer=setInterval(()=>{
+        if(placeDrag)return;
+        const card=placesStack?.lastElementChild;
+        if(card)changePlacePhoto(card,places[placeIndex%places.length],1);
+      },4200);
+    }
+    function restartPlaceTimer(){stopPlaceTimer();startPlaceTimer();}
+    function renderPlaces(){
+      if(!placesStack)return;stopPlaceTimer();placesStack.replaceChildren();
+      const current=places[placeIndex%places.length],next=places[(placeIndex+1)%places.length];
+      placesStack.append(createPlaceCard(next,true),createPlaceCard(current,false));startPlaceTimer();
+    }
+    function decidePlace(direction){
+      const card=placesStack?.lastElementChild;if(!card||card.dataset.animating==='true')return;
+      card.dataset.animating='true';stopPlaceTimer();
+      const place=places[placeIndex%places.length];
+      if(direction==='right'){savedPlaces.add(place.name);updateSavedPlaces();placeMessage(`${place.name} foi adicionado aos seus lugares curtidos.`);card.classList.add('fly-right');}
+      else{placeMessage(`Você passou por ${place.name}. Descubra o próximo lugar.`);card.classList.add('fly-left');}
+      window.setTimeout(()=>{placeIndex=(placeIndex+1)%places.length;renderPlaces();},reducedMotion?0:430);
+    }
+    function attachPlaceGestures(card){
+      card.addEventListener('pointerdown',event=>{
+        if(event.target.closest('button'))return;
+        placeDrag={card,startX:event.clientX,startY:event.clientY,dx:0,dy:0};stopPlaceTimer();
+        try{card.setPointerCapture(event.pointerId);}catch(_){/* captura opcional */}
+      });
+      card.addEventListener('pointermove',event=>{
+        if(!placeDrag||placeDrag.card!==card)return;
+        placeDrag.dx=event.clientX-placeDrag.startX;placeDrag.dy=event.clientY-placeDrag.startY;
+        const rotation=placeDrag.dx*.035;
+        card.style.transition='none';card.style.transform=`translate(${placeDrag.dx}px,${placeDrag.dy*.35}px) rotate(${rotation}deg)`;
+      });
+      const finish=()=>{
+        if(!placeDrag||placeDrag.card!==card)return;
+        const {dx,dy}=placeDrag;placeDrag=null;card.style.transition='';
+        if(dx>105)decidePlace('right');
+        else if(dx< -105)decidePlace('left');
+        else{card.style.transform='';restartPlaceTimer();}
+      };
+      card.addEventListener('pointerup',finish);card.addEventListener('pointercancel',finish);
+    }
+    placePass?.addEventListener('click',()=>decidePlace('left'));
+    placeLike?.addEventListener('click',()=>decidePlace('right'));
+    updateSavedPlaces();renderPlaces();
+
+    // Imagens editoriais: mantém uma arte local caso a foto externa esteja indisponível.
+    document.querySelectorAll('.manifesto-photo img').forEach(img=>{img.addEventListener('error',()=>{img.src='assets/openair-2.svg';},{once:true});});
+
+    // A marca é desenhada pelo contorno e depois se apaga, em ciclo contínuo.
+    document.querySelectorAll('.draw-logo .logo-outline path').forEach(path => {
+      try {
+        const length = path.getTotalLength();
+        path.style.setProperty('--path-length', length);
+        path.style.strokeDasharray = length;
+        path.style.strokeDashoffset = length;
+      } catch (error) {
+        path.style.opacity = '0';
+      }
+    });
+
+    // Pré-carregamento: não prende a navegação caso algum recurso externo demore.
+    const preloader = document.getElementById('preloader');
+    const hidePreloader = () => {
+      if (!preloader || preloader.classList.contains('hidden')) return;
+      preloader.classList.add('hidden');
+      document.body.classList.add('site-ready');
+      window.setTimeout(() => preloader.remove(), 900);
+    };
+    window.addEventListener('load', () => window.setTimeout(hidePreloader, 550), { once: true });
+    window.setTimeout(hidePreloader, 4500);
+    if (document.readyState === 'complete') window.setTimeout(hidePreloader, 550);
+
+    // Indicador discreto de leitura no topo.
+    const readingProgress = document.getElementById('readingProgress');
+    const updateReadingProgress = () => {
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      const progress = maxScroll > 0 ? (window.scrollY / maxScroll) * 100 : 0;
+      if (readingProgress) readingProgress.style.width = `${Math.min(100, Math.max(0, progress))}%`;
+    };
+    window.addEventListener('scroll', updateReadingProgress, { passive: true });
+    updateReadingProgress();
+
+  </script>
+</body>
+</html>

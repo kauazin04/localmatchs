@@ -1,6 +1,6 @@
 /* LOCALMATCH’S — service worker: app shell offline + atualização em segundo plano.
  * Chamadas à API (POST no Apps Script) nunca passam pelo cache. */
-const VERSION = 'lm-v0.6.6';
+const VERSION = 'lm-v0.6.7';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icons/favicon-64.png', 'img/logo-emblema.webp', 'img/logo-nome.webp', 'icons/icon-192.png', 'icons/icon-512.png', 'img/onb1.webp', 'img/onb2.webp', 'img/onb3.webp', 'img/match.webp', 'img/drinks.webp'];
 
 self.addEventListener('install', e => {
@@ -18,8 +18,8 @@ self.addEventListener('fetch', e => {
   if (!sameOrigin && !isFont) return;
   // Navegação: rede primeiro (pega versão nova), cache se estiver offline.
   if (req.mode === 'navigate') {
-    // Páginas institucionais (privacidade, termos, contato) não podem virar o "index" guardado do app.
-    if (/\/(privacidade|termos|contato)(\.html)?$/.test(url.pathname)) { e.respondWith(fetch(req).catch(() => caches.match(req))); return; }
+    // Páginas institucionais (privacidade, termos, contato, a página "sobre") não podem virar o "index" guardado do app.
+    if (/\/(privacidade|termos|contato)(\.html)?$/.test(url.pathname) || /^\/sobre(\/|\/index\.html)?$/.test(url.pathname)) { e.respondWith(fetch(req).catch(() => caches.match(req))); return; }
     e.respondWith(fetch(req).then(r => { const copy = r.clone(); caches.open(VERSION).then(c => c.put('index.html', copy)); return r; }).catch(() => caches.match('index.html')));
     return;
   }
