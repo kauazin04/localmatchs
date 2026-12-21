@@ -635,3 +635,7 @@ body:has(#lm-consent) .sup-fab{visibility:hidden}
 .likes-timer .lt-note{font-size:11px;color:var(--muted2)}
 .likes-renew{display:inline-flex;align-items:center;gap:6px;margin:4px 0 8px;padding:6px 12px;border-radius:999px;background:var(--red-soft);color:#ff8a9b;font-size:13px;font-variant-numeric:tabular-nums}
 .likes-renew b{color:var(--text)}
+
+.install-card .install-row{display:flex;gap:12px;align-items:flex-start}
+.install-card img{width:44px;height:44px;border-radius:11px;flex:none}
+.install-card p b{margin:0}

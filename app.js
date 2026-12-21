@@ -802,9 +802,9 @@ async function renderProfile() {
   const d = await vrpc('auth.me');
   const u = me = d.user;
   const roleChip = u.role === 'admin' ? `<span class="chip red">${icon('shield')} Admin</span>` : u.role === 'owner' ? `<span class="chip red">${icon('store')} Dono de bar</span>` : '';
-  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.navigator.standalone;
+  const env = installEnv();
   const install = installPrompt ? `<button class="item" data-action="install">${'<span class="item-ic">' + icon('download') + '</span>'}<span class="grow"><b>Instalar o app</b><small>Abra o LOCALMATCH’S direto da tela inicial.</small></span>${icon('chev', 'chev')}</button>`
-    : isIos && !HAS_GAS ? `<div class="item"><span class="item-ic">${icon('download')}</span><span class="grow"><b>Instale no iPhone</b><small style="white-space:normal">No Safari, toque em Compartilhar → “Adicionar à Tela de Início”.</small></span></div>` : '';
+    : env.ios && !env.standalone && !HAS_GAS ? `<div class="item"><span class="item-ic">${icon('download')}</span><span class="grow"><b>Instale no iPhone</b><small style="white-space:normal">${installSteps(env)}</small></span></div>` : '';
   shell(`<div class="profile-hero">
       <div class="avatar-edit"><span class="avatar" id="profile-preview">${u.photo ? `<img src="${esc(u.photo)}" alt="">` : icon('user', 'lg')}</span><label for="pf-photo" aria-label="Trocar foto">${icon('camera')}</label></div>
       <h1>${esc(firstName(u.name))}${u.age ? ', ' + esc(u.age) : ''}</h1><p class="muted">${esc(u.email)}</p>
@@ -1743,8 +1743,43 @@ if (!HAS_GAS && 'serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {}));
 }
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
-window.addEventListener('appinstalled', () => { installPrompt = null; toast('LOCALMATCH’S instalado!'); });
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; setTimeout(installBanner, 4000); });
+/** Onde a pessoa está: iPhone/iPad, navegador de dentro de outro app (Instagram, Facebook, TikTok) e se já abriu instalado. */
+function installEnv() {
+  const ua = navigator.userAgent || '';
+  const ios = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const inApp = /Instagram|FBAN|FBAV|FB_IAB|FBIOS|musical_ly|TikTok|BytedanceWebview|Line\//i.test(ua);
+  const standalone = window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  return { ios, inApp, standalone };
+}
+function installSteps(env) {
+  if (env.inApp) return env.ios ? 'Este navegador (Instagram, Facebook, TikTok) não instala apps. Toque em ••• ou ⋯ e escolha <b>“Abrir no navegador”</b>. No Safari, toque em Compartilhar e em <b>“Adicionar à Tela de Início”</b>.'
+    : 'Este navegador (Instagram, Facebook, TikTok) não instala apps. Toque em ⋮ e escolha <b>“Abrir no Chrome”</b>.';
+  return 'Toque em <b>Compartilhar</b> (o quadrado com a seta ↑) e depois em <b>“Adicionar à Tela de Início”</b>. No iPhone o app é instalado assim, sem App Store.';
+}
+/** Aviso de instalação: aparece no celular quando o app ainda não está na tela inicial. "Agora não" esconde por 7 dias. */
+const INSTALL_KEY = 'lm_install_hide';
+function installBanner() {
+  if (HAS_GAS || $('#lm-install')) return;
+  const env = installEnv();
+  if (env.standalone) return;
+  const phone = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+  if (!env.ios && !env.inApp && !(installPrompt && phone)) return;
+  if (Date.now() < Number(localStorage.getItem(INSTALL_KEY) || 0)) return;
+  if ($('#lm-consent')) return setTimeout(installBanner, 5000);
+  const el = document.createElement('div'); el.id = 'lm-install'; el.className = 'consent install-card'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Instalar o app');
+  const canPrompt = !!installPrompt && !env.ios;
+  el.innerHTML = `<div class="install-row"><img src="icons/icon-192.png" alt="" width="44" height="44"><p><b>Instale o LOCALMATCH’S</b><br>${canPrompt ? 'Abra direto da tela inicial, como um app.' : installSteps(env)}</p></div>
+    <div class="consent-btns"><button type="button" class="btn ghost sm" data-inst="later">Agora não</button>${canPrompt ? '<button type="button" class="btn sm" data-inst="go">Instalar</button>' : '<button type="button" class="btn sm" data-inst="ok">Entendi</button>'}</div>`;
+  document.body.appendChild(el);
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-inst]'); if (!b) return;
+    if (b.dataset.inst === 'go' && installPrompt) { installPrompt.prompt(); installPrompt = null; }
+    localStorage.setItem(INSTALL_KEY, String(Date.now() + (b.dataset.inst === 'later' ? 7 : 2) * 86400000)); el.remove();
+  });
+}
+setTimeout(installBanner, 6000);
+window.addEventListener('appinstalled', () => { installPrompt = null; const ib = $('#lm-install'); if (ib) ib.remove(); toast('LOCALMATCH’S instalado!'); });
 
 init();
 /* =========================================================================
