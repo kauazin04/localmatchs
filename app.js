@@ -535,7 +535,8 @@ async function swipe(direction) {
   rpc('social.swipe', { targetId: p.id, direction }).then(r => {
     if (typeof r.credits === 'number') { const c = cacheGet('billing.credits'); if (c) c.credits = r.credits; }
     if (typeof r.likesLeft === 'number') { likesLeft = r.likesLeft; syncLikesInfo(r); if (direction === 'right' && likesLeft <= 5) toast(likesLeft ? `Restam ${likesLeft} curtida${likesLeft > 1 ? 's' : ''} hoje.` : 'Essa foi sua última curtida de hoje.'); }
-    if (r.match) showMatch(p, r.match);
+    // Espera o baralho redesenhar (260 ms) para o redesenho não apagar a tela de match.
+    if (r.match) setTimeout(() => showMatch(p, r.match), 320);
   }).catch(e => {
     if (isAuthError(e)) return forceLogout(e.message);
     if (/curtidas de hoje/i.test(e.message)) {
@@ -571,7 +572,7 @@ function personInfo() {
     <h2 style="font-style:normal;font-family:var(--body);font-weight:700">${esc(p.name)}, ${esc(p.age)}</h2>
     <div class="chips" style="margin:8px 0 14px"><span class="chip">${icon('pin')} ${esc(checkin ? checkin.venueName : '')}</span>${p.gender ? `<span class="chip">${icon('user')} ${esc(p.gender)}</span>` : ''}<span class="chip green">${icon('shield')} Check-in confirmado</span>${p.superMatch ? `<span class="chip red">${icon('star')} Super Match</span>` : ''}</div>
     <h3 class="h3">Sobre</h3><p class="lead" style="margin:4px 0 18px">${esc(p.bio || 'Aproveitando a noite.')}</p>
-    <div class="deck-actions">${supMini()}<button class="ra nope" data-action="swipe-left" aria-label="Passar">${icon('x', 'lg')}</button><button class="ra star" data-action="swipe-super" aria-label="Super Match">${icon('star')}</button><button class="ra like" data-action="swipe-right" aria-label="Curtir">${iconFill('heart')}</button><button class="ra drink" data-action="send-drink" aria-label="Enviar bebida">${icon('glass')}</button></div>`);
+    <div class="deck-actions"><button class="ra nope" data-action="swipe-left" aria-label="Passar">${icon('x', 'lg')}</button><button class="ra star" data-action="swipe-super" aria-label="Super Match">${icon('star')}</button><button class="ra like" data-action="swipe-right" aria-label="Curtir">${iconFill('heart')}</button><button class="ra drink" data-action="send-drink" aria-label="Enviar bebida">${icon('glass')}</button></div>`);
 }
 /* Bebida: dois caminhos bem diferentes desde o primeiro toque.
  * 🎟️ "Pra mim" (amarelo): paga pelo app e retira no balcão mostrando um QR/código.
