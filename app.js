@@ -226,6 +226,7 @@ function onboardingRender() {
       <div class="dots" id="dots">${SLIDES.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>
       <div class="stack"><button class="btn" data-mode="register">Criar conta</button><button class="btn outline" data-mode="login">Entrar</button></div>
       <p class="legal">Ao continuar, você concorda com nossos <a href="termos.html" target="_blank" rel="noopener">Termos de Uso</a> e <a href="privacidade.html" target="_blank" rel="noopener">Política de Privacidade</a>.<br>Exclusivo para maiores de 18 anos.</p>
+      <p class="legal"><a href="sobre/">Conheça o LOCALMATCH’S</a></p>
     </div></div>`;
   const slides = $('#slides'), dots = [...document.querySelectorAll('#dots i')], bgs = [...document.querySelectorAll('.onb-bg img')];
   let i = 0;
@@ -829,7 +830,7 @@ async function renderProfile() {
       <button class="btn">Salvar perfil</button>
     </form></div></div>
     <div class="section"><h2>Privacidade</h2><div class="card"><p>Seu CPF só serve para impedir contas duplicadas e nunca é exibido. A localização valida o check-in e não fica salva no seu perfil. Na descoberta aparecem só seu primeiro nome, idade, bio e a foto da noite.</p>
-      <p class="legal-links"><a href="privacidade.html" target="_blank" rel="noopener">Política de Privacidade</a> · <a href="termos.html" target="_blank" rel="noopener">Termos de Uso</a> · <a href="contato.html" target="_blank" rel="noopener">Contato</a>${adsOn() ? ' · <button type="button" class="link plain" data-action="cookie-prefs">Preferências de cookies</button>' : ''}</p>
+      <p class="legal-links"><a href="sobre/" target="_blank" rel="noopener">Sobre o LOCALMATCH’S</a> · <a href="privacidade.html" target="_blank" rel="noopener">Política de Privacidade</a> · <a href="termos.html" target="_blank" rel="noopener">Termos de Uso</a> · <a href="contato.html" target="_blank" rel="noopener">Contato</a>${adsOn() ? ' · <button type="button" class="link plain" data-action="cookie-prefs">Preferências de cookies</button>' : ''}</p>
       <div class="btn-row"><button class="btn ghost sm" data-action="logout">${icon('logout', 'sm')} Sair</button><button class="btn danger sm" data-action="delete-account">${icon('trash', 'sm')} Excluir conta</button></div></div></div>`);
 }
 async function renderCredits() {
