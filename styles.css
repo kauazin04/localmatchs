@@ -501,8 +501,6 @@ body.sup-on{overflow:hidden}
 .mod-msg.target{align-self:flex-start;background:var(--red-soft);border:1px solid #ff1a3c44}
 /* na tela de Descobrir o botão flutuante cobriria os botões do card: a Ajuda vai para o topo */
 .topbar .top-right{display:flex;justify-content:flex-end}
-.sup-top{display:none}
-.shell:has(.deck) .sup-top{display:grid}
 .shell:has(.deck)~.sup-fab{display:none}
 
 /* ---------- noite no bar: modo do rolê, avisos, enquete do DJ, ajuda discreta, resumo ---------- */
@@ -679,7 +677,8 @@ body.is-plus .logo-pin{filter:drop-shadow(0 8px 30px #8b5cf680)}
 .liked-strip span{flex:1;min-width:0}
 .liked-strip img{width:30px;height:30px;border-radius:50%;object-fit:cover;border:2px solid var(--plus);margin-right:-16px;flex:none}
 .liked-strip img:last-of-type{margin-right:0}
-.liked-blur{display:flex;flex:none !important}
+.liked-blur{display:flex;flex:none !important;padding-right:4px}
+.liked-blur i:last-child{margin-right:0}
 .liked-blur i{width:30px;height:30px;border-radius:50%;margin-right:-12px;border:2px solid #8b5cf6;background:radial-gradient(circle at 40% 35%,#c4b5fd,#6d28d9);filter:blur(1.5px)}
 .plus-card .eyebrow{color:#a78bfa}
 
@@ -737,3 +736,25 @@ body.is-plus .logo-pin{filter:drop-shadow(0 8px 30px #8b5cf680)}
 .redeem-ok .btn,.redeem-bad .btn-row{width:100%}
 .scan-frame{width:min(86vw,420px);aspect-ratio:1;border-radius:24px;overflow:hidden;border:3px solid var(--amber);margin:14px auto}
 .scan-frame video{width:100%;height:100%;object-fit:cover;display:block}
+
+/* Relógio das curtidas no canto do card */
+.deck .like-clock{position:absolute;top:12px;right:12px;z-index:6;pointer-events:none}
+.like-clock:empty{display:none}
+.lc-ring{--p:100;width:62px;height:62px;border-radius:50%;padding:3px;background:conic-gradient(var(--red) calc(var(--p)*1%),#ffffff26 0);box-shadow:0 6px 18px -6px #000c}
+.lc-ring.out{background:conic-gradient(#ff8a9b calc(var(--p)*1%),#ffffff26 0)}
+.lc-face{display:grid;place-items:center;align-content:center;gap:1px;width:100%;height:100%;border-radius:50%;background:#0b0b0fe0;backdrop-filter:blur(6px);color:#fff}
+.lc-face svg{width:12px;height:12px;color:var(--red)}
+.lc-face b{font-size:10.5px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.2px}
+.swipe-card .card-top{right:84px}
+/* Bebidas: botões neutros, vermelho só quando selecionado */
+.drink-strip{display:flex;gap:6px;padding:4px;border-radius:999px;background:var(--surface);border:1px solid var(--line)}
+.drink-strip>button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;border-radius:999px;font-size:12.5px;font-weight:600;color:var(--muted);white-space:nowrap;transition:background .15s,color .15s}
+.drink-strip>button.on{background:linear-gradient(180deg,var(--red),var(--red2));color:#fff;box-shadow:0 6px 20px -8px #ff1a3caa}
+.dmode.off{opacity:.45;cursor:not-allowed;filter:grayscale(.6)}
+.dmode-off{font-size:10.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.8px}
+/* Ajuda na tela de Descobrir: balão de chat embaixo, na linha dos botões do card */
+.deck-actions{position:relative}
+.deck-actions:has(.sup-mini){padding-right:46px}
+.sup-mini{position:absolute;right:0;top:50%;transform:translateY(-50%);width:42px;height:42px;border-radius:50%;display:grid;place-items:center;color:#fff;background:linear-gradient(180deg,var(--red),var(--red2));box-shadow:0 8px 22px -8px #ff1a3caa}
+.sup-mini .ic{width:19px;height:19px}
+.sup-mini:active{transform:translateY(-50%) scale(.94)}

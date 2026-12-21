@@ -332,7 +332,7 @@ function shell(body, opts = {}) {
   const active = TAB_OF[view] || view;
   const client = uiRole() !== 'owner' && uiRole() !== 'admin';
   const header = client
-    ? `<header class="topbar"><button class="icon-btn" data-view="notifications" aria-label="Avisos">${icon('bell')}${unread ? '<span class="dot-badge"></span>' : ''}</button><div class="mid"><img class="top-emblem" src="img/logo-emblema.webp" alt="LOCALMATCH’S"></div><div class="top-right"><button class="icon-btn sup-top" data-sup-open aria-label="Ajuda e suporte">${icon('chat')}</button><button class="icon-btn" data-view="profile" aria-label="Preferências">${icon('sliders')}</button></div></header>`
+    ? `<header class="topbar"><button class="icon-btn" data-view="notifications" aria-label="Avisos">${icon('bell')}${unread ? '<span class="dot-badge"></span>' : ''}</button><div class="mid"><img class="top-emblem" src="img/logo-emblema.webp" alt="LOCALMATCH’S"></div><div class="top-right"><button class="icon-btn" data-view="profile" aria-label="Preferências">${icon('sliders')}</button></div></header>`
     : `<header class="topbar" style="grid-template-columns:1fr 44px"><div class="mid" style="justify-content:flex-start;padding-left:8px"><img class="top-emblem" src="img/logo-emblema.webp" alt="">${WORDMARK('sm')}</div><button class="icon-btn" data-action="logout" aria-label="Sair">${icon('logout')}</button></header>`;
   const tabbar = `<nav class="tabbar" aria-label="Navegação principal">${tabs().map(([v, l, i]) => `<button data-view="${v}" class="${active === v ? 'on' : ''}" aria-current="${active === v ? 'page' : 'false'}">${icon(i)}<span>${l}</span>${v === 'notifications' && unread ? '<span class="dot-badge"></span>' : ''}</button>`).join('')}</nav>`;
   document.body.classList.toggle('is-plus', !!(me && me.plus));
@@ -359,7 +359,7 @@ function sheet(html) {
   app.appendChild(bg);
   return bg;
 }
-function closeSheet() { $('#lm-sheet')?.remove(); }
+function closeSheet() { $('#lm-sheet')?.remove(); document.querySelectorAll('.drink-strip .on').forEach(x => x.classList.remove('on')); }
 function ask(title, text, okLabel = 'Confirmar', danger = false) {
   return new Promise(resolve => {
     const bg = sheet(`<h2>${esc(title)}</h2><p class="lead">${esc(text)}</p><div class="stack"><button class="btn ${danger ? 'danger' : ''}" data-ok>${esc(okLabel)}</button><button class="btn ghost" data-cancel>Cancelar</button></div>`);
@@ -468,9 +468,9 @@ function renderDeck() {
   }
   const left = discovery.length - discoverIndex;
   shell(`${checkinBar()}${modeBar()}${nightExtras()}
-    <div class="likes-timer" id="likes-timer">${likesTimerHtml()}</div>${likedMeStrip()}
-    <div class="deck">${personCard(discovery[discoverIndex + 1], true)}${personCard(p)}</div>
-    <div class="deck-actions">
+    ${likedMeStrip()}
+    <div class="deck">${personCard(discovery[discoverIndex + 1], true)}${personCard(p)}<div class="like-clock" id="likes-timer">${likesTimerHtml()}</div></div>
+    <div class="deck-actions">${supMini()}
       <button class="ra nope" data-action="swipe-left" aria-label="Passar">${icon('x', 'lg')}</button>
       <button class="ra star" data-action="swipe-super" aria-label="Super Match">${icon('star')}</button>
       <button class="ra like" data-action="swipe-right" aria-label="Curtir">${iconFill('heart')}</button>
@@ -571,27 +571,31 @@ function personInfo() {
     <h2 style="font-style:normal;font-family:var(--body);font-weight:700">${esc(p.name)}, ${esc(p.age)}</h2>
     <div class="chips" style="margin:8px 0 14px"><span class="chip">${icon('pin')} ${esc(checkin ? checkin.venueName : '')}</span>${p.gender ? `<span class="chip">${icon('user')} ${esc(p.gender)}</span>` : ''}<span class="chip green">${icon('shield')} Check-in confirmado</span>${p.superMatch ? `<span class="chip red">${icon('star')} Super Match</span>` : ''}</div>
     <h3 class="h3">Sobre</h3><p class="lead" style="margin:4px 0 18px">${esc(p.bio || 'Aproveitando a noite.')}</p>
-    <div class="deck-actions"><button class="ra nope" data-action="swipe-left" aria-label="Passar">${icon('x', 'lg')}</button><button class="ra star" data-action="swipe-super" aria-label="Super Match">${icon('star')}</button><button class="ra like" data-action="swipe-right" aria-label="Curtir">${iconFill('heart')}</button><button class="ra drink" data-action="send-drink" aria-label="Enviar bebida">${icon('glass')}</button></div>`);
+    <div class="deck-actions">${supMini()}<button class="ra nope" data-action="swipe-left" aria-label="Passar">${icon('x', 'lg')}</button><button class="ra star" data-action="swipe-super" aria-label="Super Match">${icon('star')}</button><button class="ra like" data-action="swipe-right" aria-label="Curtir">${iconFill('heart')}</button><button class="ra drink" data-action="send-drink" aria-label="Enviar bebida">${icon('glass')}</button></div>`);
 }
 /* Bebida: dois caminhos bem diferentes desde o primeiro toque.
  * 🎟️ "Pra mim" (amarelo): paga pelo app e retira no balcão mostrando um QR/código.
  * 🍹 "Pra outra pessoa" (vermelho): o garçom leva até a pessoa; quem comprou fica onde está.
  * O admin liga cada modo por bar; se o bar só aceita um, só aquele cartão aparece. */
+const GIFT_ON = false;
 async function sendDrinkUi(forMe) {
   const p = forMe ? null : discovery[discoverIndex];
   const r = await rpc('drink.sendable');
   const old = Array.isArray(r), online = !old && !!r.online, modes = old ? { delivery: true, pickup: false } : (r.modes || { delivery: true, pickup: false });
   const giftItems = old ? r : (r.items || []), meItems = old ? [] : (r.pickupItems || []);
-  const gift = !!p && modes.delivery && giftItems.length > 0, mine = modes.pickup && online && meItems.length > 0;
-  if (!gift && !mine) return toast(forMe ? 'Este bar ainda não tem retirada no balcão pelo app.' : 'Este bar ainda não tem bebidas disponíveis para envio.', true);
+  // "Pra outra pessoa" (garçom leva) está pausado por enquanto: aparece na tela, mas indisponível.
+  const gift = GIFT_ON && !!p && modes.delivery && giftItems.length > 0, mine = modes.pickup && online && meItems.length > 0;
+  if (!gift && !mine) return toast(forMe ? 'Este bar ainda não tem retirada no balcão pelo app.' : GIFT_ON ? 'Este bar ainda não tem bebidas disponíveis para envio.' : 'Mandar bebida para outra pessoa está indisponível por enquanto.', true);
   const mode = gift ? 'gift' : 'pickup';
   const list = (items, kind) => `<div class="list drink-items" data-for="${kind}" ${kind === mode ? '' : 'hidden'}>${items.map((x, i) => `<label class="item" style="cursor:pointer"><input type="radio" name="productId" value="${esc(x.id)}" data-price="${esc(x.price)}" ${i ? '' : 'checked'} ${kind === mode ? '' : 'disabled'} style="accent-color:var(--${kind === 'pickup' ? 'amber' : 'red'});width:18px;height:18px"><span class="grow"><b>${esc(x.name)}</b><small>${esc(x.category)}${x.description ? ' · ' + esc(x.description) : ''}</small></span><b>${money(x.price)}</b></label>`).join('')}</div>`;
-  const card = (kind, eyebrow, title, sub) => `<button type="button" class="dmode ${kind} ${kind === mode ? 'on' : ''}" data-drink-mode="${kind}" aria-pressed="${kind === mode}"><span class="dmode-eye">${eyebrow}</span><b>${title}</b><small>${sub}</small></button>`;
+  const card = (kind, eyebrow, title, sub, off) => off ? `<div class="dmode ${kind} off" aria-disabled="true"><span class="dmode-eye">${eyebrow}</span><b>${title}</b><small>${sub}</small><span class="dmode-off">Indisponível por enquanto</span></div>` : `<button type="button" class="dmode ${kind} ${kind === mode ? 'on' : ''}" data-drink-mode="${kind}" aria-pressed="${kind === mode}"><span class="dmode-eye">${eyebrow}</span><b>${title}</b><small>${sub}</small></button>`;
+  const giftOff = !GIFT_ON && mine;
   const opt = (v, ic, title, sub, on, checked) => `<label class="pay-opt ${on ? '' : 'off'}" data-pay="${v}"><input type="radio" name="payment" value="${v}" ${checked ? 'checked' : ''} ${on ? '' : 'disabled'}><span class="pay-ic">${icon(ic)}</span><b>${title}</b><small>${on ? sub : 'Em breve'}</small></label>`;
   const who = p ? `<div class="dgift-to" data-for="gift" ${mode === 'gift' ? '' : 'hidden'}>${p.photo ? `<img src="${esc(p.photo)}" alt="">` : `<span class="item-ic">${icon('user')}</span>`}<span><b>Para ${esc(p.name)}${p.age ? ', ' + esc(p.age) : ''}</b><small>Aqui no bar agora</small></span></div>` : '';
-  sheet(`<h2>${gift && mine ? 'Pra quem é essa bebida?' : mine ? '🎟️ Bebida pra mim' : 'Mandar uma bebida'}</h2>
+  sheet(`<h2>${(gift && mine) || giftOff ? 'Pra quem é essa bebida?' : mine ? '🎟️ Bebida pra mim' : 'Mandar uma bebida'}</h2>
     <form class="form drink-form ${mode}" data-form="send-drink">${p ? `<input type="hidden" name="toId" value="${esc(p.id)}"><input type="hidden" name="toName" value="${esc(p.name)}">` : ''}<input type="hidden" name="mode" value="${mode}">
-      ${gift && mine ? `<div class="dmodes">${card('pickup', 'Você busca', '🎟️ Pra mim', 'Pague pelo app e retire no balcão mostrando um QR. Sem pedir de novo e sem pagar no caixa.')}${card('gift', 'Garçom leva', '🍹 Pra outra pessoa', `O garçom leva até ${esc(p.name)}. Você não precisa ir ao balcão.`)}</div>`
+      ${giftOff ? `<div class="dmodes">${card('pickup', 'Você busca', '🎟️ Pra mim', 'Pague pelo app e retire no balcão mostrando um QR. Sem pedir de novo e sem pagar no caixa.')}${card('gift', 'Garçom leva', '🍹 Pra outra pessoa', 'O garçom leva a bebida até a pessoa que você escolher.', true)}</div>`
+        : gift && mine ? `<div class="dmodes">${card('pickup', 'Você busca', '🎟️ Pra mim', 'Pague pelo app e retire no balcão mostrando um QR. Sem pedir de novo e sem pagar no caixa.')}${card('gift', 'Garçom leva', '🍹 Pra outra pessoa', `O garçom leva até ${esc(p.name)}. Você não precisa ir ao balcão.`)}</div>`
         : `<p class="lead" style="margin:0">${mine ? 'Pague pelo app e retire no balcão mostrando um QR. Sem pedir de novo e sem pagar no caixa.' : `O garçom leva até ${esc(p.name)}. O envio também conta como curtida.`}</p>`}
       ${who}${gift ? list(giftItems, 'gift') : ''}${mine ? list(meItems, 'pickup') : ''}
       <div class="field" style="margin-top:4px"><label>Como você quer pagar?</label><div class="pay-opts">${opt('pix', 'pix', 'Pix', 'Na hora, pelo app', online, online)}${opt('card', 'card', 'Cartão', 'Crédito ou débito', online, false)}${opt('caixa', 'cash', 'No caixa', 'Paga no balcão', mode === 'gift', !online && mode === 'gift')}</div></div>
@@ -775,7 +779,7 @@ function drawGroupDeck() {
     return;
   }
   shell(`${groupTopBar()}<div class="deck">${groupCard(groupDeck[groupDeckIdx + 1], true)}${groupCard(t)}</div>
-    <div class="deck-actions"><button class="ra nope" data-action="gswipe-left" aria-label="Passar">${icon('x', 'lg')}</button><button class="ra like" data-action="gswipe-right" aria-label="Curtir">${iconFill('heart')}</button></div>
+    <div class="deck-actions">${supMini()}<button class="ra nope" data-action="gswipe-left" aria-label="Passar">${icon('x', 'lg')}</button><button class="ra like" data-action="gswipe-right" aria-label="Curtir">${iconFill('heart')}</button></div>
     <p class="deck-hint">Só dá match quando todos dos dois grupos curtem</p>`);
   bindDeck(groupSwipe, false);
 }
@@ -918,13 +922,13 @@ function syncLikesInfo(r) {
   paintLikesTimer();
 }
 function likesTimerHtml() {
-  if (!likesInfo) return '';
-  if (likesInfo.plus) return `<div class="lt-row"><span class="lt-count plus">${iconFill('heart', 'xs')} Curtidas sem limite</span><span class="plus-badge">PLUS</span></div>`;
-  const per = likesInfo.likesPerDay || 15, free = likesInfo.freeLikesLeft, extra = likesInfo.extraLikes, reset = likesInfo.likesResetAt;
-  const extraTxt = extra ? ` <span class="lt-extra">+${esc(extra)} extra${extra > 1 ? 's' : ''}</span>` : '';
-  if (!reset) return `<div class="lt-row"><span class="lt-count">${iconFill('heart', 'xs')} ${esc(free)} de ${esc(per)} curtidas${extraTxt}</span><span class="lt-time">24:00:00</span></div><div class="lt-bar"><i style="width:100%"></i></div><small class="lt-note">O contador de 24h começa na sua primeira curtida.</small>`;
-  const pct = Math.max(0, Math.min(100, (new Date(reset).getTime() - Date.now()) / LIKES_WINDOW_MS * 100));
-  return `<div class="lt-row"><span class="lt-count${free || extra ? '' : ' out'}">${iconFill('heart', 'xs')} ${esc(free)} de ${esc(per)} curtidas${extraTxt}</span><span class="lt-time" title="Tempo até as curtidas renovarem">renovam em <b data-reset="${esc(reset)}">${fmtCountdown(reset)}</b></span></div><div class="lt-bar"><i data-reset-bar="${esc(reset)}" style="width:${pct.toFixed(2)}%"></i></div>`;
+  // Relógio redondo no canto do card: só o tempo até as curtidas renovarem, sem mostrar quantas sobraram.
+  if (!likesInfo || likesInfo.plus) return '';
+  const free = likesInfo.freeLikesLeft, extra = likesInfo.extraLikes, reset = likesInfo.likesResetAt;
+  const pct = reset ? Math.max(0, Math.min(100, (new Date(reset).getTime() - Date.now()) / LIKES_WINDOW_MS * 100)) : 100;
+  // Só aparece quando as curtidas acabaram.
+  if (!reset || free || extra) return '';
+  return `<div class="lc-ring out" data-reset-ring="${esc(reset)}" style="--p:${pct.toFixed(2)}" title="Suas curtidas renovam em"><span class="lc-face">${icon('clock', 'xs')}<b data-reset="${esc(reset)}">${fmtCountdown(reset)}</b></span></div>`;
 }
 function paintLikesTimer() { const el = $('#likes-timer'); if (el) el.innerHTML = likesTimerHtml(); }
 setInterval(() => {
@@ -933,6 +937,7 @@ setInterval(() => {
   let renewed = false;
   els.forEach(el => { if (new Date(el.dataset.reset).getTime() <= Date.now()) renewed = true; el.textContent = fmtCountdown(el.dataset.reset); });
   bars.forEach(b => { b.style.width = Math.max(0, (new Date(b.dataset.resetBar).getTime() - Date.now()) / LIKES_WINDOW_MS * 100).toFixed(2) + '%'; });
+  document.querySelectorAll('[data-reset-ring]').forEach(r => r.style.setProperty('--p', Math.max(0, (new Date(r.dataset.resetRing).getTime() - Date.now()) / LIKES_WINDOW_MS * 100).toFixed(2)));
   if (renewed && likesInfo && likesInfo.likesResetAt && new Date(likesInfo.likesResetAt).getTime() <= Date.now()) {
     // Zerou: as curtidas grátis voltam. Confere com o servidor em seguida.
     likesInfo.freeLikesLeft = likesInfo.likesPerDay || 15; likesInfo.likesResetAt = ''; likesLeft = likesInfo.freeLikesLeft + likesInfo.extraLikes;
@@ -1069,7 +1074,7 @@ function nightExtras() {
   // Pedido de ajuda não aparece em destaque: só o escudo muda de cor, para ninguém por perto perceber.
   const hb = $('.help-btn'); if (hb) hb.classList.toggle('on', !!checkin.help);
   const dm = checkin.drinkModes || {};
-  const drinks = dm.pickup ? `<div class="drink-strip"><button class="btn amber sm" data-action="drink-for-me">🎟️ Pedir bebida pra mim</button><button class="btn ghost sm" data-view="pedidos">${icon('glass', 'sm')} Meus pedidos</button></div>` : '';
+  const drinks = dm.pickup ? `<div class="drink-strip"><button data-action="drink-for-me">🎟️ Pedir bebida pra mim</button><button class="${view === 'pedidos' ? 'on' : ''}" data-view="pedidos">${icon('glass', 'xs')} Meus pedidos</button></div>` : '';
   return `<div id="night-extras">${drinks}${(checkin.notices || []).map(noticeCard).join('')}${pollStrip(checkin.poll)}</div>`;
 }
 /* Atualiza só avisos e enquete, sem mexer no card que a pessoa está arrastando. */
@@ -1761,7 +1766,7 @@ app.addEventListener('click', async e => {
         case 'swipe-super': closeSheet(); return swipe('super');
         case 'person-info': return personInfo();
         case 'send-drink': closeSheet(); return withBusy(b, () => sendDrinkUi(false));
-        case 'drink-for-me': closeSheet(); return withBusy(b, () => sendDrinkUi(true));
+        case 'drink-for-me': closeSheet(); return withBusy(b, async () => { await sendDrinkUi(true); if ($('#lm-sheet') && b.closest('.drink-strip')) b.classList.add('on'); });
         case 'redeem-scan': return scanRedeemQr();
         case 'redeem-type': return redeemTypeSheet();
         case 'close-match': $('.match-screen')?.remove(); return renderDeck();
@@ -2039,6 +2044,7 @@ function supportFab() {
   if (!me || uiRole() === 'admin') return '';
   return `<button class="sup-fab" data-sup-open aria-label="Ajuda e suporte">${icon('chat')}<span>Ajuda</span></button>`;
 }
+function supMini() { return me && uiRole() !== 'admin' ? `<button class="sup-mini" data-sup-open aria-label="Ajuda e suporte">${icon('chat')}</button>` : ''; }
 function supPanel() { return $('#lm-support'); }
 function supOpen() {
   if (!me) return;
