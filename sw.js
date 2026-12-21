@@ -1,7 +1,7 @@
 /* LOCALMATCH’S — service worker: app shell offline + atualização em segundo plano.
  * Chamadas à API (POST no Apps Script) nunca passam pelo cache. */
-const VERSION = 'lm-v0.6.0';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'img/onb1.webp', 'img/onb2.webp', 'img/onb3.webp', 'img/match.webp', 'img/drinks.webp'];
+const VERSION = 'lm-v0.6.1';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icons/favicon-64.png', 'img/logo-emblema.webp', 'img/logo-nome.webp', 'icons/icon-192.png', 'icons/icon-512.png', 'img/onb1.webp', 'img/onb2.webp', 'img/onb3.webp', 'img/match.webp', 'img/drinks.webp'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));

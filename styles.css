@@ -572,3 +572,16 @@ button.poll-opt .ic{color:#c99bff}
 .page:has(#night-extras>*) .deck{height:min(52svh,500px);min-height:340px}
 .help-item{min-width:0}
 .help-item b{white-space:normal}
+.mode-bar>button{white-space:nowrap;font-size:12.5px;gap:5px;padding:0 4px}
+.checkin-bar small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.page:has(.mode-bar) .deck{height:min(55svh,540px);min-height:340px}
+.page:has(#night-extras>*) .deck{height:min(44svh,500px);min-height:300px}
+@media(min-height:900px){.page:has(#night-extras>*) .deck{height:min(50svh,520px)}}
+.stamp.super{white-space:nowrap}
+/* logo novo (emblema chama + pino e nome em imagem) */
+.logo-pin{width:64px;height:auto;filter:drop-shadow(0 8px 30px #ff1a3c80)}
+.brand-row .logo-pin{width:20px;height:auto}
+img.wordmark{display:block;height:30px;width:auto;max-width:100%;font:inherit}
+img.wordmark.sm{height:16px}
+.top-emblem{height:30px;width:auto;filter:drop-shadow(0 4px 14px #ff1a3c66)}
+.topbar .mid .top-emblem+img.wordmark{margin-left:8px}

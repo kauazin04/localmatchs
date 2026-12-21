@@ -104,8 +104,8 @@ const FILLED = new Set(['flame', 'more']);
 const icon = (name, cls = '') => `<svg class="ic ${FILLED.has(name) ? 'fill ' : ''}${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 const iconFill = (name, cls = '') => `<svg class="ic fill ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 
-const LOGO = `<svg class="logo-pin" viewBox="0 0 64 80" aria-hidden="true"><defs><linearGradient id="lmg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff4058"/><stop offset="1" stop-color="#b3001b"/></linearGradient></defs><path d="M32 78S5 50.5 5 30a27 27 0 0 1 54 0c0 20.5-27 48-27 48z" fill="url(#lmg)"/><path d="M32 11.5c1.6 6.6 11.4 10.4 11.4 20.6a11.4 11.4 0 0 1-22.8 0c0-5.4 3.2-9 5.6-10.8.2 3.8 2 5.8 4.4 6-1.7-6.6.4-12 1.4-15.8z" fill="#0b0b0c"/><path d="M32.6 29.5c.6 2.6 4.4 4 4.4 8a5 5 0 0 1-10 0c0-2.2 1.3-3.6 2.3-4.3.1 1.5.8 2.3 1.7 2.4-.6-2.6.3-4.6 1.6-6.1z" fill="#ff2a46"/></svg>`;
-const WORDMARK = (cls = '') => `<div class="wordmark ${cls}">Local<em>match’s</em></div>`;
+const LOGO = `<img class="logo-pin" src="img/logo-emblema.webp" alt="" aria-hidden="true">`;
+const WORDMARK = (cls = '') => `<img class="wordmark ${cls}" src="img/logo-nome.webp" alt="LOCALMATCH’S">`;
 const WAVES = `<svg class="waves" viewBox="0 0 400 200" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="lmw" x1="0" x2="1"><stop offset="0" stop-color="#ff1a3c" stop-opacity="0"/><stop offset=".55" stop-color="#ff1a3c"/><stop offset="1" stop-color="#ff1a3c" stop-opacity=".1"/></linearGradient><filter id="lmb"><feGaussianBlur stdDeviation="7"/></filter></defs><path d="M-20 150C70 100 170 190 420 95" stroke="url(#lmw)" stroke-width="22" fill="none" filter="url(#lmb)" opacity=".55"/><path d="M-20 160C90 120 210 205 420 115" stroke="url(#lmw)" stroke-width="2.2" fill="none"/><path d="M-20 172C110 140 230 215 420 135" stroke="url(#lmw)" stroke-width="1.2" fill="none" opacity=".7"/><path d="M-20 186C130 160 250 222 420 156" stroke="url(#lmw)" stroke-width=".8" fill="none" opacity=".5"/></svg>`;
 
 function toast(msg, error = false) {
@@ -326,8 +326,8 @@ function shell(body, opts = {}) {
   const active = TAB_OF[view] || view;
   const client = uiRole() !== 'owner' && uiRole() !== 'admin';
   const header = client
-    ? `<header class="topbar"><button class="icon-btn" data-view="notifications" aria-label="Avisos">${icon('bell')}${unread ? '<span class="dot-badge"></span>' : ''}</button><div class="mid">${iconFill('flame')}</div><div class="top-right"><button class="icon-btn sup-top" data-sup-open aria-label="Ajuda e suporte">${icon('chat')}</button><button class="icon-btn" data-view="profile" aria-label="Preferências">${icon('sliders')}</button></div></header>`
-    : `<header class="topbar" style="grid-template-columns:1fr 44px"><div class="mid" style="justify-content:flex-start;padding-left:8px">${iconFill('flame')}${WORDMARK('sm')}</div><button class="icon-btn" data-action="logout" aria-label="Sair">${icon('logout')}</button></header>`;
+    ? `<header class="topbar"><button class="icon-btn" data-view="notifications" aria-label="Avisos">${icon('bell')}${unread ? '<span class="dot-badge"></span>' : ''}</button><div class="mid"><img class="top-emblem" src="img/logo-emblema.webp" alt="LOCALMATCH’S"></div><div class="top-right"><button class="icon-btn sup-top" data-sup-open aria-label="Ajuda e suporte">${icon('chat')}</button><button class="icon-btn" data-view="profile" aria-label="Preferências">${icon('sliders')}</button></div></header>`
+    : `<header class="topbar" style="grid-template-columns:1fr 44px"><div class="mid" style="justify-content:flex-start;padding-left:8px"><img class="top-emblem" src="img/logo-emblema.webp" alt="">${WORDMARK('sm')}</div><button class="icon-btn" data-action="logout" aria-label="Sair">${icon('logout')}</button></header>`;
   const tabbar = `<nav class="tabbar" aria-label="Navegação principal">${tabs().map(([v, l, i]) => `<button data-view="${v}" class="${active === v ? 'on' : ''}" aria-current="${active === v ? 'page' : 'false'}">${icon(i)}<span>${l}</span>${v === 'notifications' && unread ? '<span class="dot-badge"></span>' : ''}</button>`).join('')}</nav>`;
   app.innerHTML = `<div class="shell ${opts.wide || !client ? 'wide' : ''}">${header}<main class="page">${body}</main></div>${tabbar}${supportFab()}`;
   if (!opts.skeleton) paintedSeq = navSeq;
@@ -436,7 +436,7 @@ function personCard(p, back = false) {
   return `<article class="swipe-card ${back ? 'back' : ''}" ${back ? 'aria-hidden="true"' : `data-person="${esc(p.id)}"`}>
     ${p.photo ? `<img src="${esc(p.photo)}" alt="Foto de ${esc(p.name)}" draggable="false">` : `<div class="no-photo">${icon('image', 'lg')}</div>`}
     <div class="card-shade"></div>
-    ${back ? '' : `<div class="stamp like">Curtir</div><div class="stamp nope">Passar</div><div class="stamp super">Super</div>`}
+    ${back ? '' : `<div class="stamp like">Curtir</div><div class="stamp nope">Passar</div><div class="stamp super">Super Match</div>`}
     ${p.superMatch ? `<div class="card-top"><span class="chip red">${icon('star')} Te deu Super Match</span></div>` : p.mode === 'amizade' ? `<div class="card-top"><span class="chip green">${icon('users')} Amizade</span></div>` : ''}
     <div class="card-info"><div class="card-name">${esc(p.name)}, ${esc(p.age)} <span class="verified" title="Check-in confirmado por GPS">${icon('check')}</span></div>
       <div class="card-meta">${icon('pin')} Aqui no ${esc(checkin ? checkin.venueName : 'bar')}</div>
@@ -928,15 +928,12 @@ async function recapImage(r) {
   x.save(); x.globalCompositeOperation = 'lighter';
   [[200, -12, .07], [540, 6, .05], [880, 16, .06]].forEach(([bx, rot, a]) => { x.save(); x.translate(bx, 0); x.rotate(rot * Math.PI / 180); const g = x.createLinearGradient(0, 0, 0, 1300); g.addColorStop(0, `rgba(255,90,110,${a * 2})`); g.addColorStop(1, 'rgba(255,90,110,0)'); x.fillStyle = g; x.beginPath(); x.moveTo(-14, 0); x.lineTo(14, 0); x.lineTo(170, 1300); x.lineTo(-170, 1300); x.fill(); x.restore(); });
   x.restore();
-  // logo
-  const logo = new Image();
-  logo.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(LOGO.replace('class="logo-pin"', 'xmlns="http://www.w3.org/2000/svg" width="128" height="160"'));
-  await new Promise(res => { logo.onload = res; logo.onerror = res; });
-  try { x.drawImage(logo, W / 2 - 52, 150, 104, 130); } catch (e) {}
-  x.textAlign = 'center'; x.fillStyle = '#fafafa';
-  x.font = 'italic 800 54px "Exo 2", Inter, sans-serif';
-  const wm1 = 'LOCAL', wm2 = 'MATCH’S', w1 = x.measureText(wm1).width, w2 = x.measureText(wm2).width, wx = W / 2 - (w1 + w2) / 2;
-  x.textAlign = 'left'; x.fillText(wm1, wx, 350); x.fillStyle = '#ff1a3c'; x.fillText(wm2, wx + w1, 350); x.textAlign = 'center';
+  // logo novo (emblema + nome)
+  const loadImg = src => new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
+  const [emb, nome] = await Promise.all([loadImg('img/logo-emblema.webp'), loadImg('img/logo-nome.webp')]);
+  if (emb) { x.save(); x.shadowColor = 'rgba(255,26,60,.6)'; x.shadowBlur = 50; x.drawImage(emb, W / 2 - 60, 120, 120, 120 * emb.height / emb.width); x.restore(); }
+  if (nome) x.drawImage(nome, W / 2 - 260, 330, 520, 520 * nome.height / nome.width);
+  x.textAlign = 'center';
   // título
   x.fillStyle = '#a3a3ab'; x.font = '600 40px Inter, sans-serif';
   x.fillText('MINHA NOITE NO', W / 2, 520);
@@ -1090,7 +1087,7 @@ async function renderWaiter() {
       <div class="btn-row"><button class="btn sm" ${attr}="${esc(o.id)}" data-status="delivered">${icon('check', 'sm')} Entregue</button><button class="btn ghost sm" ${attr}="${esc(o.id)}" data-status="not_found">Não achei</button></div></div>`;
   if (waiterToken) {
     const [r, live] = await Promise.all([rpc('waiter.publicOrders', { waiterToken }), rpc('staff.panel', { waiterToken }).catch(() => null)]);
-    paintedSeq = navSeq; app.innerHTML = `<div class="shell wide bare"><header class="topbar" style="grid-template-columns:1fr auto"><div class="mid" style="justify-content:flex-start;padding-left:8px">${iconFill('flame')}${WORDMARK('sm')}</div><button class="btn ghost sm" data-action="refresh-waiter">${icon('refresh', 'sm')} Atualizar</button></header>
+    paintedSeq = navSeq; app.innerHTML = `<div class="shell wide bare"><header class="topbar" style="grid-template-columns:1fr auto"><div class="mid" style="justify-content:flex-start;padding-left:8px"><img class="top-emblem" src="img/logo-emblema.webp" alt="">${WORDMARK('sm')}</div><button class="btn ghost sm" data-action="refresh-waiter">${icon('refresh', 'sm')} Atualizar</button></header>
       <main class="page">${pageHead('Equipe do bar', 'Pedidos · ' + esc(r.venue), 'Pedidos de ajuda, bebidas e enquete do DJ. Atualiza sozinho a cada 10 segundos.')}${live ? staffHelpHtml(live.help, 'data-help-staff') : ''}<div class="list" style="margin-top:14px">${r.orders.map(o => orderCard(o, 'data-waiter-order')).join('') || empty('glass', 'Nenhum pedido pendente', 'Os novos pedidos aparecem aqui.')}</div>${live ? `<div style="margin-top:14px">${staffPollHtml(live.poll)}</div>` : ''}</main></div>`;
     startWaiterPolling();
     return;
@@ -1556,7 +1553,7 @@ function supOpen() {
     p = document.createElement('div');
     p.id = 'lm-support'; p.className = 'sup';
     p.innerHTML = `<div class="sup-card" role="dialog" aria-modal="true" aria-label="Suporte LOCALMATCH’S">
-      <header class="sup-head"><span class="sup-av">${iconFill('flame')}</span><span class="grow"><b>Suporte LOCALMATCH’S</b><small>Assistente automático · a equipe responde em até 24h</small></span><button class="icon-btn" data-sup-close aria-label="Fechar">${icon('x')}</button></header>
+      <header class="sup-head"><span class="sup-av"><img src="img/logo-emblema.webp" alt="" style="height:24px"></span><span class="grow"><b>Suporte LOCALMATCH’S</b><small>Assistente automático · a equipe responde em até 24h</small></span><button class="icon-btn" data-sup-close aria-label="Fechar">${icon('x')}</button></header>
       <div class="sup-log" id="sup-log" aria-live="polite"></div>
       <div class="sup-opts" id="sup-opts"></div>
       <form class="sup-input" id="sup-form" autocomplete="off"><input name="q" maxlength="600" placeholder="Escreva sua dúvida…" aria-label="Mensagem para o suporte"><button class="icon-btn" aria-label="Enviar">${icon('send')}</button></form>
@@ -1754,13 +1751,13 @@ function supTicketAsk(category, summary, ask, refId = '') {
 function supRoute(text) {
   const t = supNorm(text);
   const has = re => re.test(t);
-  if (has(/super ?match|credito/) && has(/pag|compr|cobr|caiu|nao veio/)) return supCredits();
+  if (has(/super ?(match|like)|credito/) && has(/pag|compr|cobr|caiu|nao veio/)) return supCredits();
   if (has(/estorn|reembols|devolv|devoluc|cobra|cobrad|pagu|pagamento|\bpix\b|cartao|dinheiro|repasse|valor/)) { SUP.log.push({ me: false, html: 'Entendi, é sobre pagamento.' }); return supFinance(); }
   if (has(/assedi|abus|ameac|agred|violen|perfil falso|\bfake\b|menor de idade|ofend|ofens|xing|importun|persegu|nude|tarad/)) { SUP.log.push({ me: false, html: 'Entendi. Vamos registrar uma denúncia.' }); return supReportPerson(); }
   if (has(/denunc|reclam|problema|golpe/) && has(/\bbar\b|estabelecimento|garcom|balcao|seguranca do/)) return supReportVenue();
   if (has(/denunc/)) return supSay('Você quer denunciar uma pessoa ou um bar?', [{ label: 'Uma pessoa', go: supReportPerson, main: true }, { label: 'Um bar', go: supReportVenue }, ...supBack()]);
   if (has(/\bqr\b|check.?in|localiza|\bgps\b|longe|distanc/)) return supCheckin();
-  if (has(/super ?match|credito/)) return supMatch();
+  if (has(/super ?(match|like)|credito/)) return supMatch();
   if (has(/match|curti|\bchat\b|conversa/)) return supMatch();
   if (has(/senha|login|entrar|excluir|apagar|deletar|\bfoto\b|perfil|e-?mail|aviso|suspens|bloquead/)) return supAccount();
   if (has(/segur|perigo|sair com|encontro|medo/)) return supSafety();
