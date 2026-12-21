@@ -635,7 +635,7 @@ async function renderVenues() {
   const list = await vrpc('venue.list');
   shell(pageHead('Estabelecimentos', 'Bares com <em>LOCALMATCH’S</em>', 'A descoberta libera quando você escaneia o QR Code no próprio bar.') +
     `<div class="list venue-list" style="display:grid;gap:12px">${list.map(v => `<button class="venue-card" data-venue="${esc(v.id)}">
-      <div class="cover" style="${coverStyle(v.id)}">${icon('glass')}<span class="chip green">${icon('users')} ${esc(v.presentCount)} agora</span></div>
+      <div class="cover" style="${coverStyle(v.id)}">${v.cover ? `<img src="${esc(v.cover)}" alt="">` : icon('glass')}<span class="chip green">${icon('users')} ${esc(v.presentCount)} agora</span></div>
       <div class="venue-body"><b>${esc(v.name)}</b><small>${icon('pin', 'xs')} ${esc(v.address)}, ${esc(v.city)} - ${esc(v.state)}</small><small><span class="stars">${stars(v.rating.average)}</span> ${v.rating.average || '—'} (${esc(v.rating.count)})</small></div>
     </button>`).join('') || empty('store', 'Nenhum bar por aqui ainda', 'Os estabelecimentos aprovados aparecem nesta lista.')}</div>`);
 }

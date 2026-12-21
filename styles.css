@@ -758,3 +758,12 @@ body.is-plus .logo-pin{filter:drop-shadow(0 8px 30px #8b5cf680)}
 .sup-mini{position:absolute;right:0;top:50%;transform:translateY(-50%);width:42px;height:42px;border-radius:50%;display:grid;place-items:center;color:#fff;background:linear-gradient(180deg,var(--red),var(--red2));box-shadow:0 8px 22px -8px #ff1a3caa}
 .sup-mini .ic{width:19px;height:19px}
 .sup-mini:active{transform:translateY(-50%) scale(.94)}
+/* Pedidos do bar: as listas não podem ficar mais largas que a tela do celular */
+.lanes{grid-template-columns:minmax(0,1fr)}
+@media (min-width:900px){.lanes{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.lane{min-width:0}
+.lane .list>*{min-width:0;max-width:100%}
+.pick-row .grow{min-width:0}
+.pick-row .btn{flex:none}
+.pick-code{flex:none}
+.lane .chip{white-space:normal;max-width:100%;height:auto;line-height:1.3;padding-top:6px;padding-bottom:6px}
