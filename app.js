@@ -24,7 +24,7 @@ if (FEATURES.groups && qs.get('grupo')) sessionStorage.setItem('lm_pending_group
 if (location.search && !window.LM_BOOT) { try { history.replaceState({}, '', location.pathname); } catch (e) {} }
 
 let token = localStorage.getItem('lm_token') || '';
-let me = null, view = 'home', authMode = 'login';
+let me = null, view = 'home', authMode = 'login', verifyEmail = '';
 let currentVenue = null, checkin = null, discovery = [], discoverIndex = 0, swipeBusy = false;
 const swiped = new Set(); // perfis já avaliados nesta sessão (o deck em cache não os mostra de novo)
 let activeMatch = null, chatPerson = null, chatEndsAt = 0;
@@ -238,7 +238,7 @@ function passwordField(name, placeholder, auto) {
 }
 function authRender() {
   clearTimers();
-  const titles = { login: 'Entre e faça parte da festa!', register: 'Crie sua conta e chegue chegando.', forgot: 'Vamos recuperar seu acesso.', reset: 'Defina uma nova senha.' };
+  const titles = { login: 'Entre e faça parte da festa!', register: 'Crie sua conta e chegue chegando.', forgot: 'Vamos recuperar seu acesso.', reset: 'Defina uma nova senha.', verify: 'Confirme seu e-mail.' };
   const qrBanner = boot.venueId && boot.qrToken ? `<div class="qr-banner">${icon('qr')}<span>Entre na sua conta para concluir o check-in neste bar.</span></div>` : '';
   app.innerHTML = `<div class="scene"><div class="lights" style="opacity:.6"></div>${WAVES}
     <div class="auth">
@@ -269,6 +269,13 @@ function authFormHtml() {
       <label class="check"><input type="checkbox" name="terms" required> <span>Tenho 18 anos ou mais e aceito os Termos de Uso e a Política de Privacidade.</span></label>
       <button class="btn">Criar conta</button>
       <div class="auth-links"><button type="button" class="link plain" data-mode="login">Já tenho conta</button></div>
+    </form>`;
+  if (authMode === 'verify') return `<form class="form" data-form="verify">
+      <p class="lead center">Enviamos um código de 6 dígitos para <b class="break">${esc(verifyEmail)}</b>. Digite aqui para confirmar seu e-mail e entrar.</p>
+      ${field('lock', '<input name="code" inputmode="numeric" placeholder="Código de 6 dígitos" minlength="6" maxlength="6" required autocomplete="one-time-code">')}
+      <button class="btn">Confirmar e entrar</button>
+      <p class="tiny center" style="opacity:.75">Não chegou? Olhe a caixa de spam ou promoções.</p>
+      <div class="auth-links"><button type="button" class="link plain" data-action="resend-code">Reenviar código</button><button type="button" class="link plain" data-mode="login">Voltar ao login</button></div>
     </form>`;
   if (authMode === 'forgot') return `<form class="form" data-form="forgot">
       <p class="lead center">Informe seu e-mail. Se houver uma conta, enviaremos um código de 6 dígitos.</p>
@@ -990,9 +997,9 @@ async function renderAdmin() {
       <div class="stats"><div class="stat"><b>${fin.totals.delivered}</b><span>Bebidas entregues</span></div><div class="stat"><b>${R(fin.totals.salesCents)}</b><span>Vendido pelo app</span></div><div class="stat hot"><b>${R(fin.totals.feeCents)}</b><span>Nossa parte</span></div><div class="stat"><b>${R(fin.totals.refundCents)}</b><span>A devolver a clientes</span></div></div>
       <div class="table-wrap" style="margin-top:12px"><table class="table"><thead><tr><th>Bar</th><th>Entregues</th><th>Nossa parte</th><th>Pago no app: repassar ao bar</th><th>No caixa: o bar nos deve</th><th>Saldo</th></tr></thead><tbody>${fin.venues.map(v => `<tr><td>${esc(v.name)}</td><td>${v.delivered}</td><td>${R(v.feeCents)}</td><td>${R(v.appBarCents)}</td><td>${R(v.counterFeeCents)}</td><td><b style="color:${v.balanceCents >= 0 ? 'var(--green)' : 'var(--red)'}">${v.balanceCents >= 0 ? 'Bar nos paga ' : 'Pagamos ao bar '}${R(Math.abs(v.balanceCents))}</b></td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nenhuma bebida entregue ainda.</td></tr>'}</tbody></table></div>
       <details style="margin-top:12px"><summary class="tiny" style="cursor:pointer">Últimos pedidos (${fin.orders.length})</summary><div class="table-wrap" style="margin-top:8px"><table class="table"><thead><tr><th>Data</th><th>Bar</th><th>Bebida</th><th>Preço do bar</th><th>Nossa parte</th><th>Cliente pagou</th><th>Pagamento</th><th>Status</th></tr></thead><tbody>${fin.orders.slice(0, 100).map(o => `<tr><td>${fmtDate(o.createdAt)}</td><td>${esc(o.venue)}</td><td>${esc(o.product)}</td><td>${R(o.barCents)}</td><td>${R(o.feeCents)}</td><td>${R(o.totalCents)}</td><td>${PAY[o.method] || esc(o.method)}${o.method !== 'caixa' ? (o.paid ? ' · pago' : ' · pendente') : ''}</td><td>${ST[o.status] || esc(o.status)}</td></tr>`).join('')}</tbody></table></div></details></div>
-    <div class="card"><h3>Estabelecimentos</h3><div class="table-wrap"><table class="table"><thead><tr><th>Bar</th><th>Local</th><th>Status</th><th></th></tr></thead><tbody>${venues.map(v => `<tr><td>${esc(v.name)}</td><td>${esc(v.city)} - ${esc(v.state)}</td><td>${st(v.status)}</td><td style="white-space:nowrap">${v.status === 'pending' ? `<button class="btn sm" data-admin-venue="${esc(v.id)}" data-status="approved">Aprovar</button><button class="btn danger sm" data-admin-venue="${esc(v.id)}" data-status="rejected">Rejeitar</button>` : v.status === 'approved' ? `<button class="btn danger sm" data-admin-venue="${esc(v.id)}" data-status="hidden" data-name="${esc(v.name)}">${icon('eye', 'sm')} Ocultar</button>` : v.status === 'hidden' ? `<button class="btn sm" data-admin-venue="${esc(v.id)}" data-status="approved">${icon('refresh', 'sm')} Restaurar</button>` : v.status === 'rejected' ? `<button class="btn ghost sm" data-admin-venue="${esc(v.id)}" data-status="approved">Aprovar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nenhum cadastro.</td></tr>'}</tbody></table></div></div>
+    <div class="card"><h3>Estabelecimentos</h3><div class="table-wrap"><table class="table"><thead><tr><th>Bar</th><th>Local</th><th>Status</th><th></th></tr></thead><tbody>${venues.map(v => `<tr><td>${esc(v.name)}${v.flagged ? ` <span class="chip red" title="Nome ou descrição com palavrão">Nome impróprio</span>` : ''}</td><td>${esc(v.city)} - ${esc(v.state)}</td><td>${st(v.status)}</td><td style="white-space:nowrap">${v.status === 'pending' ? `<button class="btn sm" data-admin-venue="${esc(v.id)}" data-status="approved">Aprovar</button><button class="btn danger sm" data-admin-venue="${esc(v.id)}" data-status="rejected">Rejeitar</button>` : v.status === 'approved' ? `<button class="btn danger sm" data-admin-venue="${esc(v.id)}" data-status="hidden" data-name="${esc(v.name)}">${icon('eye', 'sm')} Ocultar</button>` : v.status === 'hidden' ? `<button class="btn sm" data-admin-venue="${esc(v.id)}" data-status="approved">${icon('refresh', 'sm')} Restaurar</button>` : v.status === 'rejected' ? `<button class="btn ghost sm" data-admin-venue="${esc(v.id)}" data-status="approved">Aprovar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nenhum cadastro.</td></tr>'}</tbody></table></div></div>
     <div class="card"><h3>Denúncias</h3><div class="list" style="margin-top:8px">${reports.map(r => `<div class="item" style="flex-wrap:wrap"><span class="item-ic">${icon('flag')}</span><span class="grow"><b>${esc(r.reason)} · ${esc(r.targetName || 'conta')}</b><small style="white-space:normal">Denunciado por ${esc(firstName(r.reporterName) || 'alguém')} · ${esc(r.details || 'Sem detalhes')} · ${fmtDate(r.createdAt)}</small></span>${r.status === 'open' ? `<button class="btn sm" data-report-open="${esc(r.id)}">${icon('eye', 'sm')} Analisar</button>` : `<span class="chip ${r.status === 'resolved' ? 'red' : ''}">${{ warn: 'avisado', suspend: 'suspenso', dismiss: 'descartada' }[r.action] || esc(r.status)}</span>`}</div>`).join('') || '<p class="tiny">Nenhuma denúncia.</p>'}</div></div>
-    <div class="card"><h3>Contas</h3><div class="table-wrap"><table class="table"><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Status</th><th></th></tr></thead><tbody>${users.map(u => `<tr><td>${esc(u.name)}</td><td class="break">${esc(u.email)}</td><td>${esc(u.role)}</td><td>${esc(u.status)}</td><td>${u.role !== 'admin' && u.status !== 'deleted' ? `<button class="btn ${u.status === 'active' ? 'danger' : 'ghost'} sm" data-admin-user="${esc(u.id)}" data-status="${u.status === 'active' ? 'suspended' : 'active'}">${u.status === 'active' ? 'Suspender' : 'Reativar'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`, { wide: true });
+    <div class="card"><h3>Contas</h3><div class="table-wrap"><table class="table"><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Status</th><th></th></tr></thead><tbody>${users.map(u => `<tr><td>${esc(u.name)}${u.flagged ? ` <span class="chip red" title="Nome ou bio com palavrão ou duplo sentido">Nome impróprio</span>` : ''}</td><td class="break">${esc(u.email)}</td><td>${esc(u.role)}</td><td>${esc(u.status)}</td><td>${u.role !== 'admin' && u.status !== 'deleted' ? `<button class="btn ${u.status === 'active' ? 'danger' : 'ghost'} sm" data-admin-user="${esc(u.id)}" data-status="${u.status === 'active' ? 'suspended' : 'active'}">${u.status === 'active' ? 'Suspender' : 'Reativar'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`, { wide: true });
 }
 
 /* =========================================================================
@@ -1083,6 +1090,11 @@ function uploadData(file, max = 1000) {
   });
 }
 const formObj = form => Object.fromEntries(new FormData(form).entries());
+/** Cadastro novo (ou login de quem ainda não confirmou o e-mail): vai para a tela do código. */
+function afterAuth(data) {
+  if (data && data.verify) { verifyEmail = data.email || ''; authMode = 'verify'; authRender(); toast('Enviamos um código para o seu e-mail.'); return; }
+  return loginComplete(data);
+}
 async function loginComplete(data) {
   token = data.token; localStorage.setItem('lm_token', token);
   unread = 0; lastNoticeId = null;
@@ -1165,6 +1177,7 @@ app.addEventListener('click', async e => {
       switch (a) {
         case 'peek': { const i = b.parentElement.querySelector('input'); i.type = i.type === 'password' ? 'text' : 'password'; return; }
         case 'to-onboarding': localStorage.removeItem('lm_onboarded'); return onboardingRender();
+        case 'resend-code': return withBusy(b, async () => { await rpc('auth.resendCode', { email: verifyEmail }); toast('Se o cadastro estiver esperando confirmação, um novo código chega em instantes.'); });
         case 'reload': return location.reload();
         case 'geo-allow': localStorage.setItem('lm_geo_asked', '1'); try { await geolocate(); toast('Localização liberada.'); } catch (err) { toast(err.message, true); } return (locationAskRender.next || enterApp)();
         case 'geo-skip': localStorage.setItem('lm_geo_asked', '1'); return (locationAskRender.next || enterApp)();
@@ -1254,8 +1267,9 @@ app.addEventListener('submit', async e => {
   if (btn && type !== 'message' && type !== 'gmessage') btn.classList.add('loading');
   try {
     switch (type) {
-      case 'login': return await loginComplete(await rpc('auth.login', { email: b.email, password: b.password, remember: f.remember.checked }));
-      case 'register': if (!f.terms.checked) throw new Error('Aceite os termos para continuar.'); return await loginComplete(await rpc('auth.register', Object.assign({}, b, { remember: true })));
+      case 'login': return await afterAuth(await rpc('auth.login', { email: b.email, password: b.password, remember: f.remember.checked }));
+      case 'register': if (!f.terms.checked) throw new Error('Aceite os termos para continuar.'); return await afterAuth(await rpc('auth.register', Object.assign({}, b, { remember: true })));
+      case 'verify': return await loginComplete(await rpc('auth.verifyEmail', { email: verifyEmail, code: b.code, remember: true }));
       case 'forgot': await rpc('auth.requestReset', { email: b.email }); authMode = 'reset'; authRender(); return toast('Se o e-mail estiver cadastrado, o código chega em instantes.');
       case 'reset': await rpc('auth.resetPassword', b); authMode = 'login'; authRender(); return toast('Senha alterada. Entre com a nova senha.');
       case 'profile': {
