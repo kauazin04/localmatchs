@@ -26,6 +26,7 @@ if (location.search && !window.LM_BOOT) { try { history.replaceState({}, '', loc
 let token = localStorage.getItem('lm_token') || '';
 let me = null, view = 'home', authMode = 'login', verifyEmail = '';
 let currentVenue = null, checkin = null, discovery = [], discoverIndex = 0, swipeBusy = false;
+let likesLeft = null; // curtidas comuns que ainda restam hoje (null = o servidor ainda não disse)
 const swiped = new Set(); // perfis já avaliados nesta sessão (o deck em cache não os mostra de novo)
 let activeMatch = null, chatPerson = null, chatEndsAt = 0;
 let activeGroup = null, currentGroup = null, groupInvite = null, groupChat = null, groupDeck = [], groupDeckIdx = 0;
@@ -403,7 +404,7 @@ async function renderHome() {
   if (checkin.mode === 'curtir') { takePre('discover'); return renderChill(); }
   const preDeck = takePre('discover');
   if (preDeck) viewCache.set(cacheKey('discover.list', {}), { data: preDeck, t: Date.now() });
-  try { discovery = (preDeck || await vrpc('discover.list', {}, { refresh: false })).filter(x => !swiped.has(x.id)); discoverIndex = 0; }
+  likesLeft = null; try { discovery = (preDeck || await vrpc('discover.list', {}, { refresh: false })).filter(x => !swiped.has(x.id)); discoverIndex = 0; }
   catch (err) {
     if (/foto da noite/i.test(err.message)) { checkin.nightPhoto = ''; return renderHome(); }
     throw err;
@@ -496,6 +497,7 @@ async function swipe(direction) {
   if (!p || swipeBusy) return;
   const noCredits = () => { toast('Você não tem Super Matches. Que tal comprar alguns?', true); return renderView('credits'); };
   // Super Match: só barra aqui se já se sabe que não há crédito; senão o servidor confere.
+  if (direction === 'right' && likesLeft === 0) { if (card) { card.style.transform = ''; card.style.setProperty('--like', 0); } return likesLimitSheet(); }
   if (direction === 'super') { const c = cacheGet('billing.credits'); if (c && c.credits < 1) { if (card) { card.style.transform = ''; card.style.setProperty('--super', 0); } return noCredits(); } }
   // O cartão sai na hora e o próximo perfil aparece sem esperar o servidor; a resposta chega por trás.
   swipeBusy = true;
@@ -514,9 +516,18 @@ async function swipe(direction) {
   }, 260);
   rpc('social.swipe', { targetId: p.id, direction }).then(r => {
     if (typeof r.credits === 'number') { const c = cacheGet('billing.credits'); if (c) c.credits = r.credits; }
+    if (typeof r.likesLeft === 'number') { likesLeft = r.likesLeft; if (direction === 'right' && likesLeft <= 5) toast(likesLeft ? `Restam ${likesLeft} curtida${likesLeft > 1 ? 's' : ''} hoje.` : 'Essa foi sua última curtida de hoje.'); }
     if (r.match) showMatch(p, r.match);
   }).catch(e => {
     if (isAuthError(e)) return forceLogout(e.message);
+    if (/curtidas de hoje/i.test(e.message)) {
+      // A curtida não valeu: o perfil volta para o topo do baralho.
+      likesLeft = 0; swiped.delete(p.id);
+      const i = discovery.findIndex(x => x.id === p.id);
+      if (i >= 0) discoverIndex = Math.min(discoverIndex, i);
+      // Espera o cartão terminar de sair (260 ms): o redesenho do baralho apagaria o aviso.
+      return setTimeout(() => { if ((view === 'home' || view === 'discover') && $('.deck')) renderDeck(); likesLimitSheet(e.message); }, 320);
+    }
     if (/cr[ée]ditos de Super Match/i.test(e.message)) { viewCache.delete(cacheKey('billing.credits', {})); return noCredits(); }
     if (!/j[áa] avaliou/i.test(e.message)) toast(e.message, true);
   });
@@ -820,7 +831,22 @@ async function renderCredits() {
     `<div class="stats"><div class="stat hot"><b>${esc(c.credits)}</b><span>créditos disponíveis</span></div><div class="stat"><b>${money(c.nextPriceCents / 100)}</b><span>próximo crédito</span></div></div>
     <div class="card" style="margin-top:14px"><p>Os 3 primeiros custam R$ 0,50 cada; a partir do 4º, R$ 1,00. Você já usou ${esc(c.used)} e comprou ${esc(c.purchased)}.</p>
       <form class="form" data-form="buy-credits" style="margin-top:14px"><div class="field"><label>Quantidade (1 a 20)</label><input name="quantity" type="number" min="1" max="20" value="3" required></div>
-      <button class="btn">${icon('star', 'sm')} Comprar com Mercado Pago</button><p class="tiny">Os créditos entram depois que o Mercado Pago confirma o pagamento.</p></form></div>`);
+      <button class="btn">${icon('star', 'sm')} Comprar com Mercado Pago</button><p class="tiny">Os créditos entram depois que o Mercado Pago confirma o pagamento.</p></form></div>` + likesPackCard(c));
+}
+/* Pacote de curtidas: aparece na tela de compras e quando a pessoa usa as curtidas grátis do dia. */
+function likesPackCard(c) {
+  const pk = (c && c.likesPack) || { likes: 10, bonusSuper: 2, cents: 499 };
+  const status = c && typeof c.freeLikesLeft === 'number' ? `<p class="tiny" style="margin-top:8px">Hoje: ${esc(c.freeLikesLeft)} de ${esc(c.likesPerDay || 15)} curtidas grátis${c.extraLikes ? ` · ${esc(c.extraLikes)} curtida${c.extraLikes > 1 ? 's' : ''} extra${c.extraLikes > 1 ? 's' : ''} guardada${c.extraLikes > 1 ? 's' : ''}` : ''}.</p>` : '';
+  return `<div class="card glow" id="likes-pack" style="margin-top:14px"><div class="eyebrow">Pacote de curtidas</div>
+    <h3 style="margin:6px 0">+${esc(pk.likes)} curtidas por ${money(pk.cents / 100)}</h3>
+    <p>Todo dia você tem ${esc((c && c.likesPerDay) || 15)} curtidas grátis. Quer mais? Leve +${esc(pk.likes)} e ganhe <b>${esc(pk.bonusSuper)} Super Matches de presente</b>. As curtidas extras não vencem: ficam guardadas até você usar.</p>${status}
+    <button class="btn" data-action="buy-likes" style="margin-top:12px">${iconFill('heart', 'sm')} Quero +${esc(pk.likes)} curtidas</button>
+    <p class="tiny">As curtidas entram depois que o Mercado Pago confirma o pagamento.</p></div>`;
+}
+function likesLimitSheet(msg) {
+  const c = cacheGet('billing.credits');
+  sheet(`<h2>Suas curtidas de hoje acabaram</h2><p class="lead">${esc(msg || 'Amanhã você ganha 15 curtidas novas.')}</p>${likesPackCard(c)}
+    <div class="stack" style="margin-top:12px"><button class="btn ghost" data-action="close-sheet">Espero até amanhã</button></div>`);
 }
 /* Bebida recebida: aviso na hora, com Curtir de volta */
 function drinkArrivedSheet(n) {
@@ -1489,6 +1515,7 @@ app.addEventListener('click', async e => {
         case 'cookie-prefs': return consentBanner(true);
         case 'delete-account': return sheet(`<h2>Excluir conta</h2><p class="lead">Seus dados de identificação serão anonimizados. Mensagens e registros mínimos podem ser mantidos por segurança. Isso não pode ser desfeito.</p><form class="form" data-form="delete-account"><div class="field"><label>Digite EXCLUIR para confirmar</label><input name="confirm" required autocomplete="off"></div><button class="btn danger">Excluir minha conta</button></form>`);
         case 'qr-live': return qrScreen();
+        case 'buy-likes': { b.disabled = true; try { const r = await rpc('billing.buyLikes'); if (!r.url) throw new Error('Checkout não retornado.'); window.location.href = r.url; } finally { b.disabled = false; } return; }
         case 'qr-mode': return withBusy(b, async () => { const on = b.dataset.on === '1'; if (on && !(await ask('Exigir o QR da tela?', 'O QR impresso para de funcionar. O check-in só vai funcionar com o QR da tela, que muda a cada 5 minutos. Deixe a tela ligada na entrada.', 'Exigir QR da tela'))) return; const r = await rpc('venue.qrMode', { dynamicOnly: on }); const box = $('#qr-dyn'); if (box) box.outerHTML = qrDynHtml(Object.assign(await rpc('venue.qrLive'), r)); toast(on ? 'Agora só o QR da tela vale para o check-in.' : 'O QR impresso voltou a valer.'); });
         case 'show-qr': case 'create-qr': return withBusy(b, async () => { if (b.dataset.action === 'create-qr' && !(await ask('Trocar o QR Code?', 'O QR impresso para de funcionar na hora. Use só se ele foi copiado por alguém de fora.', 'Trocar QR', true))) return; const q = await rpc(b.dataset.action === 'create-qr' ? 'venue.rotateQr' : 'venue.qr'); const area = $('#qr-area'); if (area) area.innerHTML = `<img class="qr-img" alt="QR Code de check-in" src="https://api.qrserver.com/v1/create-qr-code/?size=400x400&margin=0&data=${encodeURIComponent(q.url)}"><p class="tiny break">${esc(q.url)}</p><div class="btn-row"><button class="btn ghost sm" data-copy="${esc(q.url)}">${icon('copy', 'sm')} Copiar link</button><button class="btn ghost sm" data-action="create-qr">${icon('refresh', 'sm')} Trocar QR</button></div>${qrDynHtml(await rpc('venue.qrLive').catch(() => null))}`; });
         case 'venue-location': return withBusy(b, async () => { const g = await geolocate(); if (g.accuracy > 50) throw new Error('Precisão do GPS: ' + Math.round(g.accuracy) + ' m. Precisa ser até 50 m — tente perto da entrada, em local aberto.'); await rpc('venue.location', g); toast('Localização do bar salva.'); return renderBar(); });
