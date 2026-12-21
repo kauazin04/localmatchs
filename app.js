@@ -1892,7 +1892,7 @@ app.addEventListener('submit', async e => {
         catch (err) { box?.querySelector('.bubble.pending:last-child')?.remove(); f.text.value = text; throw err; }
         return;
       }
-      case 'apply-venue': await rpc('venue.apply', b); toast('Cadastro enviado para aprovação.'); return renderBar();
+      case 'apply-venue': { const r = await rpc('venue.apply', b); toast(r && r.status === 'approved' ? 'Bar criado e já aprovado. Mesa e Balcão ligados.' : 'Cadastro enviado para aprovação.'); invalidate('venue.mine'); return renderBar(); }
       case 'save-venue': await rpc('venue.save', b); toast('Dados do bar salvos.'); return renderBar();
       case 'venue-photo': if (!f.photo.files[0]) throw new Error('Selecione uma foto.'); await rpc('venue.photo.add', { photoData: f.photo.cropped || await uploadData(f.photo.files[0], 1200) }); toast('Foto adicionada.'); return renderBar();
       case 'menu-category': await rpc('menu.category', b); toast('Categoria adicionada.'); return renderBar();
