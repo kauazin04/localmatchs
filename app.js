@@ -50,6 +50,7 @@ const coverStyle = id => `background:radial-gradient(80% 90% at 20% 10%,hsl(${hu
 
 /* Ícones (SVG 24x24) */
 const ICONS = {
+  music: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
   card: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/>',
   pix: '<path d="M12 2.8l3.6 3.6-3.6 3.6-3.6-3.6zM12 14l3.6 3.6-3.6 3.6-3.6-3.6zM2.8 12l3.6-3.6 3.6 3.6-3.6 3.6zM14 12l3.6-3.6 3.6 3.6-3.6 3.6z"/>',
   cash: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>',
@@ -121,9 +122,9 @@ function toast(msg, error = false) {
  * API: google.script.run (dentro do Apps Script) ou fetch (PWA hospedado)
  * ========================================================================= */
 /* Leituras que não mudam nada no servidor. Qualquer outra ação, quando dá certo, invalida o cache. */
-const READS = new Set(['app.home', 'checkin.mine', 'discover.list', 'venue.list', 'venue.public', 'venue.mine', 'venue.qr', 'social.matches', 'chat.messages', 'group.mine', 'group.get', 'group.discover', 'group.messages', 'group.matchFriends', 'auth.me', 'billing.credits', 'notification.list', 'drink.sendable', 'drink.sender', 'waiter.orders', 'waiter.publicOrders', 'menu.owner', 'admin.overview', 'admin.venues', 'admin.reports', 'admin.users', 'admin.finance', 'admin.support', 'admin.reportContext', 'support.mine', 'drink.mine']);
+const READS = new Set(['app.home', 'checkin.mine', 'discover.list', 'venue.list', 'venue.public', 'venue.mine', 'venue.qr', 'social.matches', 'chat.messages', 'group.mine', 'group.get', 'group.discover', 'group.messages', 'group.matchFriends', 'auth.me', 'billing.credits', 'notification.list', 'drink.sendable', 'drink.sender', 'waiter.orders', 'waiter.publicOrders', 'menu.owner', 'admin.overview', 'admin.venues', 'admin.reports', 'admin.users', 'admin.finance', 'admin.support', 'admin.reportContext', 'support.mine', 'drink.mine', 'staff.panel', 'help.mine', 'night.recap']);
 /* O que cada tipo de ação pode ter mudado (além do próprio domínio). */
-const TOUCHES = { social: ['chat', 'notification'], drink: ['social', 'notification', 'chat'], checkin: ['venue', 'auth', 'discover'], menu: ['venue', 'drink'], waiter: ['venue', 'admin'], profile: ['auth'], billing: ['auth'], review: ['venue'], group: ['notification', 'venue'], venue: ['menu', 'admin', 'drink'], admin: ['venue', 'notification', 'support'], support: ['admin', 'notification'], chat: ['social'], notification: ['drink'] };
+const TOUCHES = { social: ['chat', 'notification'], drink: ['social', 'notification', 'chat'], checkin: ['venue', 'auth', 'discover'], menu: ['venue', 'drink'], waiter: ['venue', 'admin'], profile: ['auth'], billing: ['auth'], review: ['venue'], group: ['notification', 'venue'], venue: ['menu', 'admin', 'drink'], admin: ['venue', 'notification', 'support'], support: ['admin', 'notification'], chat: ['social'], notification: ['drink'], help: ['checkin', 'staff', 'notification'], notice: ['staff', 'checkin', 'notification'], poll: ['staff', 'checkin', 'notification'] };
 const viewCache = new Map();
 function invalidate(action) {
   const dom = action.split('.')[0], hit = new Set([dom, ...(TOUCHES[dom] || [])]);
@@ -399,6 +400,7 @@ async function renderHome() {
     shell(checkinBar() + `<div class="card glow hero-card"><div class="pin-pulse">${icon('camera')}</div><div class="eyebrow">Antes de começar</div><h1 class="title" style="margin-top:6px">Mostre sua <em>noite.</em></h1><p class="muted">Adicione uma foto atual, aí no rolê. Ela só aparece para quem está com check-in ativo neste mesmo bar e some quando a noite acaba.</p><button class="btn" data-action="night-photo">${icon('camera', 'sm')} Adicionar foto da noite</button></div>`);
     return;
   }
+  if (checkin.mode === 'curtir') { takePre('discover'); return renderChill(); }
   const preDeck = takePre('discover');
   if (preDeck) viewCache.set(cacheKey('discover.list', {}), { data: preDeck, t: Date.now() });
   try { discovery = (preDeck || await vrpc('discover.list', {}, { refresh: false })).filter(x => !swiped.has(x.id)); discoverIndex = 0; }
@@ -422,11 +424,12 @@ function renderNoCheckin() {
       <div class="feature">${icon('clock')}<b>30 min</b><span>De conversa por match</span></div>
       <div class="feature">${icon('star')}<b>R$ 0,50</b><span>Super Match inicial</span></div>
     </div>
-    <button class="item" data-view="bar" style="margin-top:14px"><span class="item-ic">${icon('store')}</span><span class="grow"><b>Tem um bar?</b><small>Cadastre seu estabelecimento no LOCALMATCH’S.</small></span>${icon('chev', 'chev')}</button>`);
+    <button class="item" data-action="night-recap" style="margin-top:14px"><span class="item-ic">${icon('sparkle')}</span><span class="grow"><b>Resumo da última noite</b><small>Gere a imagem da sua noite para postar nos Stories.</small></span>${icon('chev', 'chev')}</button>
+    <button class="item" data-view="bar" style="margin-top:10px"><span class="item-ic">${icon('store')}</span><span class="grow"><b>Tem um bar?</b><small>Cadastre seu estabelecimento no LOCALMATCH’S.</small></span>${icon('chev', 'chev')}</button>`);
 }
 function checkinBar() {
   if (!checkin) return '';
-  return `<div class="checkin-bar"><span class="live"></span><div class="grow"><b>${esc(checkin.venueName)}</b><small>${checkin.presentCount ? esc(checkin.presentCount) + ' pessoas agora · ' : ''}até ${fmtTime(checkin.expiresAt)}</small></div><button class="icon-btn" data-action="night-photo" aria-label="Trocar foto da noite" style="width:38px;height:38px">${icon('camera', 'sm')}</button><button class="btn ghost sm" data-action="leave-checkin">Sair</button></div>`;
+  return `<div class="checkin-bar"><span class="live"></span><div class="grow"><b>${esc(checkin.venueName)}</b><small>${checkin.presentCount ? esc(checkin.presentCount) + ' pessoas agora · ' : ''}até ${fmtTime(checkin.expiresAt)}</small></div><button class="icon-btn help-btn${checkin.help ? ' on' : ''}" data-action="help" aria-label="Pedir ajuda discreta à equipe do bar" style="width:38px;height:38px">${icon('shield', 'sm')}</button><button class="icon-btn" data-action="night-photo" aria-label="Trocar foto da noite" style="width:38px;height:38px">${icon('camera', 'sm')}</button><button class="btn ghost sm" data-action="leave-checkin">Sair</button></div>`;
 }
 function personCard(p, back = false) {
   if (!p) return '';
@@ -434,7 +437,7 @@ function personCard(p, back = false) {
     ${p.photo ? `<img src="${esc(p.photo)}" alt="Foto de ${esc(p.name)}" draggable="false">` : `<div class="no-photo">${icon('image', 'lg')}</div>`}
     <div class="card-shade"></div>
     ${back ? '' : `<div class="stamp like">Curtir</div><div class="stamp nope">Passar</div><div class="stamp super">Super</div>`}
-    ${p.superMatch ? `<div class="card-top"><span class="chip red">${icon('star')} Te deu Super Match</span></div>` : ''}
+    ${p.superMatch ? `<div class="card-top"><span class="chip red">${icon('star')} Te deu Super Match</span></div>` : p.mode === 'amizade' ? `<div class="card-top"><span class="chip green">${icon('users')} Amizade</span></div>` : ''}
     <div class="card-info"><div class="card-name">${esc(p.name)}, ${esc(p.age)} <span class="verified" title="Check-in confirmado por GPS">${icon('check')}</span></div>
       <div class="card-meta">${icon('pin')} Aqui no ${esc(checkin ? checkin.venueName : 'bar')}</div>
       ${p.bio ? `<div class="card-bio">${esc(p.bio)}</div>` : ''}
@@ -444,11 +447,11 @@ function personCard(p, back = false) {
 function renderDeck() {
   const p = discovery[discoverIndex];
   if (!p) {
-    shell(checkinBar() + empty('users', 'Você viu todo mundo por aqui', 'Novas pessoas aparecem conforme entram no bar e fazem check-in.', `<button class="btn" data-action="refresh-discover">${icon('refresh', 'sm')} Atualizar</button>`));
+    shell(checkinBar() + modeBar() + nightExtras() + empty('users', checkin && checkin.mode === 'amizade' ? 'Você viu todo mundo da amizade' : 'Você viu todo mundo por aqui', 'Novas pessoas aparecem conforme entram no bar e fazem check-in.', `<button class="btn" data-action="refresh-discover">${icon('refresh', 'sm')} Atualizar</button>`));
     return;
   }
   const left = discovery.length - discoverIndex;
-  shell(`${checkinBar()}
+  shell(`${checkinBar()}${modeBar()}${nightExtras()}
     <div class="deck">${personCard(discovery[discoverIndex + 1], true)}${personCard(p)}</div>
     <div class="deck-actions">
       <button class="ra nope" data-action="swipe-left" aria-label="Passar">${icon('x', 'lg')}</button>
@@ -843,10 +846,167 @@ function maybeDrinkPopup(list) {
   drinkArrivedSheet(n);
   return true;
 }
+/* =========================================================================
+ * Noite no bar: modo do rolê, ajuda discreta, avisos do bar, enquete do DJ e resumo da noite
+ * ========================================================================= */
+const MODES = [['paquera', 'Paquera', 'heart'], ['amizade', 'Amizade', 'users'], ['curtir', 'Só curtindo', 'music']];
+const MODE_TIP = { paquera: 'Você vê e aparece para quem também está paquerando.', amizade: 'Você vê e aparece só para quem quer fazer amizade, sem filtro de gênero.', curtir: 'Você não aparece para ninguém. Só curte o som, os avisos e as enquetes do bar.' };
+function modeBar() {
+  if (!checkin) return '';
+  const m = checkin.mode || 'paquera';
+  return `<div class="mode-bar" role="radiogroup" aria-label="Modo da noite">${MODES.map(([k, l, i]) => `<button role="radio" aria-checked="${m === k}" class="${m === k ? 'on' : ''}" data-night-mode="${k}">${icon(i, 'xs')}${l}</button>`).join('')}<button class="mode-recap" data-action="night-recap" aria-label="Resumo da noite">${icon('sparkle', 'sm')}</button></div>`;
+}
+function noticeCard(n) {
+  return `<div class="notice-card ${n.kind === 'promo' ? 'promo' : ''}"><span class="notice-ic">${icon(n.kind === 'promo' ? 'bolt' : 'bell')}</span><div class="grow"><span class="notice-tag">${n.kind === 'promo' ? 'Só pra quem está aqui' : 'Aviso do bar'} · até ${fmtTime(n.expiresAt)}</span><b>${esc(n.title)}</b>${n.body ? `<small>${esc(n.body)}</small>` : ''}</div></div>`;
+}
+function pollCard(p, staff = false) {
+  if (!p) return '';
+  const open = p.status === 'open', voted = p.myVote >= 0, showRes = staff || voted || !open;
+  return `<div class="poll-card ${open ? '' : 'closed'}"><div class="poll-head"><span class="notice-ic">${icon('music')}</span><div class="grow"><span class="notice-tag">${open ? 'Enquete do DJ · ao vivo' : 'Enquete encerrada'}</span><b>${esc(p.question)}</b></div></div>
+    <div class="poll-opts">${p.options.map((o, i) => showRes
+      ? `<div class="poll-opt res ${p.myVote === i ? 'mine' : ''} ${o.leading ? 'lead' : ''}"><i style="width:${o.pct}%"></i><span>${esc(o.label)}</span><b>${o.pct}%</b></div>`
+      : `<button class="poll-opt" data-poll-vote="${i}" data-poll="${esc(p.id)}"><span>${esc(o.label)}</span>${icon('chev', 'xs')}</button>`).join('')}</div>
+    <p class="poll-foot">${open ? `${p.total} ${p.total === 1 ? 'voto' : 'votos'} · ${staff ? 'termina' : voted ? 'seu voto foi registrado · termina' : 'só quem está no bar vota · termina'} às ${fmtTime(p.endsAt)}` : p.winner ? `Ganhou: <b>${esc(p.winner)}</b> · ${p.total} votos` : 'Ninguém votou.'}</p></div>`;
+}
+function pollStrip(p) {
+  if (!p) return '';
+  const lead = p.options.find(o => o.leading), voted = p.myVote >= 0, open = p.status === 'open';
+  const sub = !open ? (p.winner ? 'Ganhou: ' + p.winner : 'Enquete encerrada') : voted ? (lead ? lead.label + ' lidera com ' + lead.pct + '%' : 'Voto registrado') : 'Só quem está no bar vota';
+  return `<button class="poll-strip ${open && !voted ? 'hot' : ''}" data-action="poll-open"><span class="notice-ic">${icon('music')}</span><span class="grow"><span class="notice-tag">${open ? 'Enquete do DJ · ao vivo' : 'Enquete do DJ'}</span><b>${esc(p.question)}</b><small>${esc(sub)}</small></span><span class="poll-cta">${open && !voted ? 'Votar' : 'Ver'}</span></button>`;
+}
+function pollSheet() {
+  const p = checkin && checkin.poll; if (!p) return;
+  sheet(`<h2>${icon('music', 'dj')} Pedido de música</h2><p class="lead">O DJ abriu uma enquete. A mais votada toca a seguir.</p>${pollCard(p)}`);
+}
+function nightExtras() {
+  if (!checkin) return '<div id="night-extras"></div>';
+  // Pedido de ajuda não aparece em destaque: só o escudo muda de cor, para ninguém por perto perceber.
+  const hb = $('.help-btn'); if (hb) hb.classList.toggle('on', !!checkin.help);
+  return `<div id="night-extras">${(checkin.notices || []).map(noticeCard).join('')}${pollStrip(checkin.poll)}</div>`;
+}
+/* Atualiza só avisos e enquete, sem mexer no card que a pessoa está arrastando. */
+async function refreshNightExtras() {
+  if (view !== 'home' && view !== 'discover') return;
+  try {
+    viewCache.delete(cacheKey('checkin.mine', {}));
+    const c = await rpc('checkin.mine'); if (!c) return;
+    checkin = Object.assign(checkin || {}, c);
+    viewCache.set(cacheKey('checkin.mine', {}), { data: checkin, t: Date.now() });
+    const box = $('#night-extras'); if (box) box.outerHTML = nightExtras();
+    const pc = $('#lm-sheet .poll-card'); if (pc && checkin.poll) pc.outerHTML = pollCard(checkin.poll);
+  } catch (e) {}
+}
+function renderChill() {
+  shell(`${checkinBar()}${modeBar()}${nightExtras()}<div class="card glow hero-card chill"><div class="pin-pulse">${icon('music')}</div><div class="eyebrow">Modo só curtindo</div><h1 class="title" style="margin-top:6px">Hoje é só <em>curtir.</em></h1><p class="muted">Você não aparece para ninguém e não vê perfis. Os avisos do bar e as enquetes do DJ continuam chegando.</p><button class="btn ghost" data-night-mode="paquera">${icon('heart', 'sm')} Voltar a paquerar</button></div>`);
+}
+
+/* ---------- Pedido de ajuda discreto ---------- */
+const HELP_REASONS = [['incomodo', 'Alguém está me incomodando'], ['desconforto', 'Estou desconfortável com uma situação'], ['mal', 'Não estou me sentindo bem'], ['ir_embora', 'Preciso de ajuda para ir embora'], ['outro', 'Outro motivo']];
+function helpSheet() {
+  const h = checkin && checkin.help;
+  if (h) return sheet(`<h2>${icon('shield')} Pedido de ajuda</h2><p class="lead">${esc(h.reasonLabel)}${h.where ? ' · ' + esc(h.where) : ''}</p>
+    <div class="help-status ${h.status}"><span class="live"></span><b>${esc(h.statusLabel)}</b></div>
+    <p class="tiny" style="margin:12px 0 16px">A equipe do bar vê sua foto da noite para te encontrar. Ninguém mais fica sabendo. Em emergência, ligue 190.</p>
+    <div class="stack"><a class="btn ghost" href="tel:190">${icon('phone', 'sm')} Ligar 190</a><button class="btn ghost" data-help-cancel="${esc(h.id)}">Já estou bem, cancelar pedido</button></div>`);
+  sheet(`<h2>${icon('shield')} Ajuda discreta</h2><p class="lead">Só a equipe do bar recebe. Ninguém por perto vê nada na sua tela.</p>
+    <form class="form" data-form="help"><div class="help-reasons">${HELP_REASONS.map(([k, l], i) => `<label class="help-reason"><input type="radio" name="reason" value="${k}" ${i === 0 ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>
+    <div class="field"><label>Onde você está? (opcional)</label><input name="where" maxlength="140" placeholder="Ex.: perto do banheiro, camisa preta"></div>
+    <button class="btn">${icon('shield', 'sm')} Chamar a equipe</button></form>
+    <p class="tiny" style="margin-top:10px">Em emergência, ligue 190.</p>`);
+}
+
+/* ---------- Resumo da noite (imagem para os Stories) ---------- */
+let recapBlob = null;
+async function recapImage(r) {
+  try { await Promise.all([document.fonts.load('italic 900 120px "Exo 2"'), document.fonts.load('italic 800 60px "Exo 2"'), document.fonts.load('600 40px Inter'), document.fonts.load('700 40px Inter')]); } catch (e) {}
+  const W = 1080, H = 1920, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  x.fillStyle = '#050506'; x.fillRect(0, 0, W, H);
+  const glow = (cx, cy, r, col) => { const g = x.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(255,26,60,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H); };
+  glow(120, 260, 900, 'rgba(255,26,60,.42)'); glow(1000, 1700, 900, 'rgba(255,26,60,.30)'); glow(900, 520, 500, 'rgba(168,85,247,.16)');
+  // feixes de luz
+  x.save(); x.globalCompositeOperation = 'lighter';
+  [[200, -12, .07], [540, 6, .05], [880, 16, .06]].forEach(([bx, rot, a]) => { x.save(); x.translate(bx, 0); x.rotate(rot * Math.PI / 180); const g = x.createLinearGradient(0, 0, 0, 1300); g.addColorStop(0, `rgba(255,90,110,${a * 2})`); g.addColorStop(1, 'rgba(255,90,110,0)'); x.fillStyle = g; x.beginPath(); x.moveTo(-14, 0); x.lineTo(14, 0); x.lineTo(170, 1300); x.lineTo(-170, 1300); x.fill(); x.restore(); });
+  x.restore();
+  // logo
+  const logo = new Image();
+  logo.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(LOGO.replace('class="logo-pin"', 'xmlns="http://www.w3.org/2000/svg" width="128" height="160"'));
+  await new Promise(res => { logo.onload = res; logo.onerror = res; });
+  try { x.drawImage(logo, W / 2 - 52, 150, 104, 130); } catch (e) {}
+  x.textAlign = 'center'; x.fillStyle = '#fafafa';
+  x.font = 'italic 800 54px "Exo 2", Inter, sans-serif';
+  const wm1 = 'LOCAL', wm2 = 'MATCH’S', w1 = x.measureText(wm1).width, w2 = x.measureText(wm2).width, wx = W / 2 - (w1 + w2) / 2;
+  x.textAlign = 'left'; x.fillText(wm1, wx, 350); x.fillStyle = '#ff1a3c'; x.fillText(wm2, wx + w1, 350); x.textAlign = 'center';
+  // título
+  x.fillStyle = '#a3a3ab'; x.font = '600 40px Inter, sans-serif';
+  x.fillText('MINHA NOITE NO', W / 2, 520);
+  let size = 132; x.font = `italic 900 ${size}px "Exo 2", Inter, sans-serif`;
+  const name = r.venueName.toUpperCase();
+  while (x.measureText(name).width > W - 120 && size > 60) { size -= 6; x.font = `italic 900 ${size}px "Exo 2", Inter, sans-serif`; }
+  x.save(); x.shadowColor = 'rgba(255,26,60,.75)'; x.shadowBlur = 60; x.fillStyle = '#ff1a3c'; x.fillText(name, W / 2, 520 + 40 + size * .85); x.restore();
+  const d = new Date(r.startedAt), day = d.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' });
+  const dur = r.minutes >= 60 ? Math.floor(r.minutes / 60) + 'h' + (r.minutes % 60 ? String(r.minutes % 60).padStart(2, '0') : '') : r.minutes + ' min';
+  x.fillStyle = '#d4d4d8'; x.font = '500 38px Inter, sans-serif';
+  x.fillText(`${day.charAt(0).toUpperCase() + day.slice(1)} · ${fmtTime(r.startedAt)} às ${fmtTime(r.endedAt)}`, W / 2, 560 + size * .85 + 70);
+  // números
+  const stats = [[r.matches, r.matches === 1 ? 'match' : 'matches', '#ff1a3c'], [r.drinksSent + r.drinksReceived, (r.drinksSent + r.drinksReceived) === 1 ? 'drink' : 'drinks', '#a855f7'], [r.votes, r.votes === 1 ? 'música votada' : 'músicas votadas', '#ffc44d'], [r.people, 'pessoas no rolê', '#2fd27a']];
+  const top = 900, cw = 440, ch = 300, gap = 40, left = (W - cw * 2 - gap) / 2;
+  stats.forEach(([n, label, col], i) => {
+    const cx = left + (i % 2) * (cw + gap), cy = top + Math.floor(i / 2) * (ch + gap);
+    x.fillStyle = 'rgba(255,255,255,.045)'; x.strokeStyle = 'rgba(255,255,255,.09)'; x.lineWidth = 2;
+    x.beginPath(); x.roundRect(cx, cy, cw, ch, 44); x.fill(); x.stroke();
+    x.save(); x.shadowColor = col; x.shadowBlur = 40; x.fillStyle = col; x.font = 'italic 900 150px "Exo 2", Inter, sans-serif'; x.fillText(String(n), cx + cw / 2, cy + 175); x.restore();
+    x.fillStyle = '#e4e4e7'; x.font = '600 36px Inter, sans-serif'; x.fillText(label, cx + cw / 2, cy + 245);
+  });
+  // rodapé
+  x.fillStyle = 'rgba(255,26,60,.14)'; x.strokeStyle = 'rgba(255,26,60,.5)'; x.beginPath(); x.roundRect(W / 2 - 250, 1620, 500, 84, 42); x.fill(); x.stroke();
+  x.fillStyle = '#ffb3be'; x.font = '600 34px Inter, sans-serif'; x.fillText(`${dur} de rolê · modo ${r.modeLabel.toLowerCase()}`, W / 2, 1674);
+  x.fillStyle = '#6e6e78'; x.font = '500 32px Inter, sans-serif'; x.fillText('localmatchs.vercel.app', W / 2, 1800);
+  return new Promise(res => c.toBlob(b => res(b), 'image/png'));
+}
+async function recapSheet() {
+  const r = await rpc('night.recap');
+  recapBlob = await recapImage(r);
+  const url = URL.createObjectURL(recapBlob);
+  sheet(`<h2>Resumo da noite</h2><p class="lead">Pronto para os Stories. Compartilhe ou salve a imagem.</p>
+    <img class="recap-img" src="${url}" alt="Resumo da noite no ${esc(r.venueName)}">
+    <div class="stack" style="margin-top:14px"><button class="btn" data-action="recap-share">${icon('send', 'sm')} Compartilhar nos Stories</button><button class="btn ghost" data-action="recap-save">${icon('download', 'sm')} Salvar imagem</button></div>`);
+}
+function recapFile() { return new File([recapBlob], 'minha-noite-localmatchs.png', { type: 'image/png' }); }
+function recapDownload() { const a = document.createElement('a'); a.href = URL.createObjectURL(recapBlob); a.download = 'minha-noite-localmatchs.png'; document.body.appendChild(a); a.click(); a.remove(); }
+async function recapShare() {
+  if (!recapBlob) return;
+  const f = recapFile();
+  if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: 'Minha noite no LOCALMATCH’S' }); } catch (e) {} return; }
+  recapDownload(); toast('Imagem salva. Abra os Stories e escolha a foto.');
+}
+
+/* ---------- Painel ao vivo da equipe (dono, garçom e DJ) ---------- */
+function staffHelpHtml(list, attr) {
+  if (!list.length) return '';
+  return `<div class="card help-alert"><h3>${icon('shield', 'sm')} Pedidos de ajuda · ${list.length}</h3><p>Vá até a pessoa com discrição. Não chame pelo nome em voz alta.</p><div class="list" style="margin-top:10px">${list.map(h => `<div class="item help-item">${h.photo ? `<img src="${esc(h.photo)}" alt="">` : `<span class="item-ic">${icon('user')}</span>`}<div class="grow"><span class="chip ${h.status === 'open' ? 'red' : 'yellow'}">${h.status === 'open' ? 'Novo' : 'Equipe a caminho'} · ${fmtTime(h.createdAt)}</span><b style="margin-top:6px">${esc(h.name)} · ${esc(h.reasonLabel)}</b>${h.where ? `<small style="white-space:normal">${icon('pin', 'xs')} ${esc(h.where)}</small>` : ''}<div class="btn-row" style="margin-top:8px">${h.status === 'open' ? `<button class="btn sm" ${attr}="${esc(h.id)}" data-status="on_way">Estou indo</button>` : ''}<button class="btn ghost sm" ${attr}="${esc(h.id)}" data-status="resolved">Resolvido</button></div></div></div>`).join('')}</div></div>`;
+}
+function djPollForm() {
+  return `<form class="form" data-form="poll-create"><div class="field"><label>Pergunta</label><input name="question" maxlength="90" value="Qual toca agora?"></div>
+    ${[1, 2, 3, 4].map(i => `<div class="field"><label>Música ${i}${i > 2 ? ' (opcional)' : ''}</label><input name="opt${i}" maxlength="60" ${i <= 2 ? 'required' : ''} placeholder="Artista – música"></div>`).join('')}
+    <div class="field"><label>Duração</label><select name="minutes"><option value="5">5 minutos</option><option value="10" selected>10 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option></select></div>
+    <button class="btn">${icon('music', 'sm')} Abrir enquete para quem está aqui</button></form>`;
+}
+function staffPollHtml(p) {
+  return `<div class="card"><h3>${icon('music', 'sm')} Enquete do DJ</h3><p>Só quem está com check-in no bar recebe e vota.</p>${p && p.status === 'open' ? `${pollCard(p, true)}<div class="btn-row"><button class="btn sm" data-action="poll-close">Encerrar e tocar a mais votada</button></div>` : `${p ? pollCard(p, true) : ''}${djPollForm()}`}</div>`;
+}
+function staffNoticeHtml(list) {
+  return `<div class="card"><h3>${icon('bolt', 'sm')} Aviso relâmpago</h3><p>Promoção ou aviso que chega só para quem está no bar agora.</p>
+    ${list.map(n => `${noticeCard(n)}<button class="btn ghost sm" data-notice-end="${esc(n.id)}" style="margin:-4px 0 10px">Encerrar este aviso</button>`).join('')}
+    <form class="form" data-form="notice-create" style="margin-top:10px"><div class="grid2"><div class="field"><label>Tipo</label><select name="kind"><option value="promo">Promoção</option><option value="aviso">Aviso</option></select></div><div class="field"><label>Vale por</label><select name="minutes"><option value="15">15 min</option><option value="30">30 min</option><option value="60" selected>1 hora</option><option value="120">2 horas</option><option value="240">4 horas</option></select></div></div>
+      <div class="field"><label>Título</label><input name="title" maxlength="60" required placeholder="Ex.: Chopp em dobro até 23h"></div>
+      <div class="field"><label>Detalhes (opcional)</label><input name="body" maxlength="200" placeholder="Ex.: Mostre o app no balcão."></div>
+      <button class="btn">${icon('bolt', 'sm')} Enviar para quem está aqui</button></form></div>`;
+}
 async function renderNotifications() {
   const ns = await vrpc('notification.list');
   unread = ns.filter(n => !n.read).length;
-  const ic = t => ({ match: 'heart', message: 'chat', drink: 'glass', drink_sent: 'glass', drink_status: 'glass', super_match: 'star', credits: 'star', venue_status: 'store', admin_alert: 'shield', support_reply: 'chat', moderation_warning: 'flag', moderation_suspended: 'ban', report_result: 'shield', group: 'users', group_vote: 'users', group_match: 'users', group_invite: 'users' }[t] || 'bell');
+  const ic = t => ({ match: 'heart', message: 'chat', drink: 'glass', drink_sent: 'glass', drink_status: 'glass', super_match: 'star', credits: 'star', venue_status: 'store', admin_alert: 'shield', support_reply: 'chat', moderation_warning: 'flag', moderation_suspended: 'ban', report_result: 'shield', group: 'users', group_vote: 'users', group_match: 'users', group_invite: 'users', help: 'shield', help_status: 'shield', venue_notice: 'bolt', dj_poll: 'music', dj_poll_result: 'music' }[t] || 'bell');
   const extra = n => n.type === 'drink' && n.canRespond ? `<button class="btn sm" style="margin-top:10px" data-drink-profile="${esc(n.data.orderId)}">${icon('user', 'sm')} Ver perfil de ${esc(n.data.fromName || 'quem enviou')}</button>`
     : n.type === 'drink' && n.response ? `<span class="chip ${n.response === 'liked' ? 'red' : ''}" style="margin-top:8px">${n.response === 'liked' ? 'Você curtiu de volta' : 'Dispensada'}</span>`
     : n.type === 'group_invite' && !n.read && n.data.invite ? `<button class="btn sm" style="margin-top:10px" data-join-invite="${esc(n.data.invite)}" data-notice="${esc(n.id)}">${icon('users', 'sm')} Entrar no grupo</button>`
@@ -891,10 +1051,12 @@ async function renderBar() {
   }
   if (uiRole() !== 'owner' && uiRole() !== 'admin') { const fresh = await vrpc('auth.me'); me = fresh.user; }
   const d = v.dashboard || {}, menu = v.menu || { categories: [], products: [] };
+  const live = await vrpc('staff.panel').catch(() => null);
   const catName = id => (menu.categories.find(c => c.id === id) || {}).name || '';
   shell(`${pageHead('Painel do estabelecimento', esc(v.name))}
     <div class="chips" style="margin:-8px 0 16px"><span class="chip green">${icon('check')} Aprovado</span><span class="chip">${icon('star')} ${esc(d.rating ? d.rating.average || 0 : 0)} · ${esc(d.reviews || 0)} avaliações</span>${v.lat === '' || v.lat == null ? `<span class="chip red">${icon('gps')} Localização pendente</span>` : `<span class="chip">${icon('gps')} Localização salva</span>`}</div>
     <div class="stats"><div class="stat hot"><b>${esc(d.present || 0)}</b><span>Presentes agora</span></div><div class="stat"><b>${esc(d.visits24h || 0)}</b><span>Check-ins em 24h</span></div><div class="stat"><b>${esc(d.matches24h || 0)}</b><span>Matches em 24h</span></div><div class="stat"><b>${esc(d.ordersPending || 0)}</b><span>Pedidos pendentes</span></div></div>
+    ${live ? `<div style="margin-top:14px">${staffHelpHtml(live.help, 'data-help-staff')}</div><div class="cols" style="margin-top:14px">${staffNoticeHtml(live.notices)}${staffPollHtml(live.poll)}</div>` : ''}
     <div class="cols" style="margin-top:14px">
       <div class="card"><h3>${icon('qr', 'sm')} QR Code de check-in</h3><p>Exiba na entrada. O check-in só funciona a até 150 m do bar, então salve a localização estando no local.</p>
         <div id="qr-area" class="center"><button class="btn" data-action="show-qr">${icon('qr', 'sm')} Mostrar QR Code</button></div>
@@ -927,14 +1089,14 @@ async function renderWaiter() {
       <div class="grow" style="flex:1;min-width:0"><span class="chip yellow">Pendente · ${fmtTime(o.createdAt)}</span><h3 style="margin-top:8px">${esc(o.productName)}</h3><p>Para <b style="color:var(--text)">${esc(o.toName)}</b> · de ${esc(o.fromName)}</p>${o.payment && o.payment !== 'caixa' ? `<span class="chip green" style="margin-top:8px">${icon('check')} Pago pelo app</span>` : `<span class="chip red" style="margin-top:8px">${icon('cash')} Cobrar ${money((o.chargeCents || 0) / 100)} de ${esc(o.fromName)} no caixa</span>`}</div></div>
       <div class="btn-row"><button class="btn sm" ${attr}="${esc(o.id)}" data-status="delivered">${icon('check', 'sm')} Entregue</button><button class="btn ghost sm" ${attr}="${esc(o.id)}" data-status="not_found">Não achei</button></div></div>`;
   if (waiterToken) {
-    const r = await rpc('waiter.publicOrders', { waiterToken });
+    const [r, live] = await Promise.all([rpc('waiter.publicOrders', { waiterToken }), rpc('staff.panel', { waiterToken }).catch(() => null)]);
     paintedSeq = navSeq; app.innerHTML = `<div class="shell wide bare"><header class="topbar" style="grid-template-columns:1fr auto"><div class="mid" style="justify-content:flex-start;padding-left:8px">${iconFill('flame')}${WORDMARK('sm')}</div><button class="btn ghost sm" data-action="refresh-waiter">${icon('refresh', 'sm')} Atualizar</button></header>
-      <main class="page">${pageHead('Equipe do bar', 'Pedidos · ' + esc(r.venue), 'Entregue a bebida e marque como entregue. Atualiza sozinho a cada 10 segundos.')}<div class="list">${r.orders.map(o => orderCard(o, 'data-waiter-order')).join('') || empty('glass', 'Nenhum pedido pendente', 'Os novos pedidos aparecem aqui.')}</div></main></div>`;
+      <main class="page">${pageHead('Equipe do bar', 'Pedidos · ' + esc(r.venue), 'Pedidos de ajuda, bebidas e enquete do DJ. Atualiza sozinho a cada 10 segundos.')}${live ? staffHelpHtml(live.help, 'data-help-staff') : ''}<div class="list" style="margin-top:14px">${r.orders.map(o => orderCard(o, 'data-waiter-order')).join('') || empty('glass', 'Nenhum pedido pendente', 'Os novos pedidos aparecem aqui.')}</div>${live ? `<div style="margin-top:14px">${staffPollHtml(live.poll)}</div>` : ''}</main></div>`;
     startWaiterPolling();
     return;
   }
-  const orders = await rpc('waiter.orders');
-  shell(pageHead('Fila de pedidos', 'Pedidos do <em>bar</em>', 'Atualiza sozinho a cada 10 segundos.') + `<div class="list">${orders.map(o => orderCard(o, 'data-owner-order')).join('') || empty('glass', 'Tudo entregue', 'Não há pedidos pendentes agora.')}</div>`, { wide: true });
+  const [orders, live] = await Promise.all([rpc('waiter.orders'), rpc('staff.panel').catch(() => null)]);
+  shell(pageHead('Fila de pedidos', 'Pedidos do <em>bar</em>', 'Atualiza sozinho a cada 10 segundos.') + (live ? staffHelpHtml(live.help, 'data-help-staff') : '') + `<div class="list" style="margin-top:14px">${orders.map(o => orderCard(o, 'data-owner-order')).join('') || empty('glass', 'Tudo entregue', 'Não há pedidos pendentes agora.')}</div>`, { wide: true });
   startWaiterPolling();
 }
 const SUP_ST = { open: ['aberto', 'yellow'], answered: ['respondido', 'green'], closed: ['encerrado', ''] };
@@ -1017,7 +1179,8 @@ function startVenueStatusPolling() {
 }
 function startWaiterPolling() {
   if (waiterTimer) clearInterval(waiterTimer);
-  waiterTimer = setInterval(() => { if (view === 'waiter' && !document.hidden && !$('#lm-sheet')) renderWaiter().catch(() => {}); else if (view !== 'waiter') { clearInterval(waiterTimer); waiterTimer = null; } }, 10000);
+  const typing = () => [...document.querySelectorAll('form[data-form="poll-create"] input')].some(i => i === document.activeElement || (i.name !== 'question' && i.value));
+  waiterTimer = setInterval(() => { if (view === 'waiter' && !document.hidden && !$('#lm-sheet') && !typing()) renderWaiter().catch(() => {}); else if (view !== 'waiter') { clearInterval(waiterTimer); waiterTimer = null; } }, 10000);
 }
 function startNotificationPolling() {
   if (notificationTimer) clearInterval(notificationTimer);
@@ -1031,12 +1194,14 @@ function startNotificationPolling() {
       if (!!had !== !!unread) document.querySelectorAll('[data-view="notifications"]').forEach(b => { const dot = b.querySelector('.dot-badge'); if (unread && !dot) b.insertAdjacentHTML('beforeend', '<span class="dot-badge"></span>'); if (!unread && dot) dot.remove(); });
       const latest = un[0];
       const popped = me && uiRole() !== 'owner' && uiRole() !== 'admin' && maybeDrinkPopup(un);
-      if (latest && lastNoticeId && latest.id !== lastNoticeId && !popped) {
+      if (latest && lastNoticeId !== null && latest.id !== lastNoticeId && !popped) {
         if (navigator.vibrate) navigator.vibrate([100, 60, 100]);
         toast(latest.title + (latest.body ? ' — ' + latest.body : ''));
+        if (/^(dj_poll|venue_notice|help_status)/.test(latest.type)) refreshNightExtras();
+        if (latest.type === 'help' && (view === 'bar' || view === 'waiter') && !$('#lm-sheet')) renderView(view).catch(() => {});
         try { const ctx = new (window.AudioContext || window.webkitAudioContext)(), o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 740; g.gain.value = .045; o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + .12); } catch (e) {}
       }
-      if (latest) lastNoticeId = latest.id;
+      lastNoticeId = latest ? latest.id : '';
     } catch (e) { if (isAuthError(e)) forceLogout('Sua sessão expirou. Entre novamente.'); }
     finally { notificationPollLock = false; }
   };
@@ -1172,9 +1337,20 @@ app.addEventListener('click', async e => {
     if (b.dataset.joinInvite) return withBusy(b, async () => { const g = await rpc('group.join', { invite: b.dataset.joinInvite }); if (b.dataset.notice) { try { await rpc('notification.read', { notificationId: b.dataset.notice }); } catch (err) {} } activeGroup = g.id; toast('Você entrou no grupo ' + g.name + '.'); return renderView('group'); });
     if (b.dataset.group) { activeGroup = b.dataset.group; $('.match-screen')?.remove(); closeSheet(); return await renderView('group'); }
     if (b.dataset.gchat) { const [kind, id] = b.dataset.gchat.split(':'); groupChat = { kind, id }; $('.match-screen')?.remove(); closeSheet(); return await renderView('gchat'); }
+    if (b.dataset.nightMode) { if (checkin && checkin.mode === b.dataset.nightMode) return; return withBusy(b, async () => { const r = await rpc('checkin.mode', { mode: b.dataset.nightMode }); toast('Modo ' + r.label + ': ' + MODE_TIP[r.mode]); return renderView('home'); }); }
+    if (b.dataset.pollVote !== undefined) return withBusy(b, async () => { const p = await rpc('poll.vote', { pollId: b.dataset.poll, option: Number(b.dataset.pollVote) }); if (checkin) checkin.poll = p; const box = $('#night-extras'); if (box) box.outerHTML = nightExtras(); const pc = $('#lm-sheet .poll-card'); if (pc) pc.outerHTML = pollCard(p); toast('Voto registrado!'); });
+    if (b.dataset.helpCancel) return withBusy(b, async () => { await rpc('help.cancel', { helpId: b.dataset.helpCancel }); if (checkin) checkin.help = null; closeSheet(); toast('Pedido cancelado.'); return renderView('home'); });
+    if (b.dataset.helpStaff) return withBusy(b, async () => { await rpc('help.update', Object.assign({ helpId: b.dataset.helpStaff, status: b.dataset.status }, waiterToken ? { waiterToken } : {})); toast(b.dataset.status === 'on_way' ? 'A pessoa foi avisada de que você está indo.' : 'Pedido resolvido.'); return view === 'bar' ? renderBar() : renderWaiter(); });
+    if (b.dataset.noticeEnd) return withBusy(b, async () => { await rpc('notice.end', { noticeId: b.dataset.noticeEnd }); toast('Aviso encerrado.'); return renderBar(); });
     const a = b.dataset.action;
     if (a) {
       switch (a) {
+        case 'help': return helpSheet();
+        case 'poll-open': return pollSheet();
+        case 'night-recap': return withBusy(b, recapSheet);
+        case 'recap-share': return withBusy(b, recapShare);
+        case 'recap-save': if (recapBlob) { recapDownload(); toast('Imagem salva.'); } return;
+        case 'poll-close': return withBusy(b, async () => { const p = await rpc('poll.close', waiterToken ? { waiterToken } : {}); toast(p.winner ? 'Deu ' + p.winner + '! Todo mundo no bar foi avisado.' : 'Enquete encerrada.'); return view === 'bar' ? renderBar() : renderWaiter(); });
         case 'peek': { const i = b.parentElement.querySelector('input'); i.type = i.type === 'password' ? 'text' : 'password'; return; }
         case 'to-onboarding': localStorage.removeItem('lm_onboarded'); return onboardingRender();
         case 'resend-code': return withBusy(b, async () => { await rpc('auth.resendCode', { email: verifyEmail }); toast('Se o cadastro estiver esperando confirmação, um novo código chega em instantes.'); });
@@ -1184,7 +1360,7 @@ app.addEventListener('click', async e => {
         case 'mode-client': localStorage.setItem('lm_mode', 'client'); toast('Modo cliente: faça check-in no QR de um bar.'); warmTabs(); return renderView('home');
         case 'mode-admin': localStorage.removeItem('lm_mode'); warmTabs(); return renderView('admin');
         case 'logout': try { await rpc('auth.logout'); } catch (err) {} return forceLogout(), toast('Você saiu da conta.');
-        case 'leave-checkin': if (!(await ask('Sair do bar?', 'Sua foto da noite será removida e você deixa de aparecer para as pessoas daqui.', 'Sair do bar', true))) return; await rpc('checkin.leave'); toast('Você saiu do bar.'); return renderView('home');
+        case 'leave-checkin': if (!(await ask('Sair do bar?', 'Sua foto da noite será removida e você deixa de aparecer para as pessoas daqui.', 'Sair do bar', true))) return; await rpc('checkin.leave'); toast('Você saiu do bar.'); await renderView('home'); if (await ask('Sua noite acabou', 'Quer gerar o resumo da noite para postar nos Stories?', 'Gerar resumo')) await recapSheet(); return;
         case 'refresh-venue': return withBusy(b, async () => { const v = await rpc('venue.mine'); if (v && v.status === 'approved') { const d = await rpc('auth.me'); me = d.user; toast('Cadastro aprovado. Painel liberado.'); return renderBar(); } toast(v && v.status === 'rejected' ? 'O cadastro precisa de ajustes.' : 'Seu cadastro ainda está em análise.'); });
         case 'scan-help': return sheet(`<h2>Como fazer check-in</h2><div class="list" style="margin:14px 0 18px">${[['store', 'Vá até um bar participante'], ['qr', 'Abra a câmera e escaneie o QR Code LOCALMATCH’S da entrada'], ['gps', 'Permita o acesso à localização (raio de 150 m)'], ['clock', 'Pronto: seu check-in vale por 6 horas']].map(([i, t], k) => `<div class="item"><span class="item-ic">${icon(i)}</span><span class="grow"><small>Passo ${k + 1}</small><b style="white-space:normal">${t}</b></span></div>`).join('')}</div><button class="btn" data-view="venues">Ver bares participantes</button>`);
         case 'refresh-discover': return renderView('home');
@@ -1278,6 +1454,9 @@ app.addEventListener('submit', async e => {
         const d = await rpc('profile.save', Object.assign(data, { photoData }));
         me = Object.assign(me, d); toast('Perfil atualizado.'); return renderProfile();
       }
+      case 'help': { const h = await rpc('help.request', { reason: b.reason, where: b.where }); if (checkin) checkin.help = h; closeSheet(); toast('Pronto. A equipe do bar foi avisada com discrição.'); return renderView('home'); }
+      case 'poll-create': { const p = await rpc('poll.create', Object.assign({ question: b.question, options: [b.opt1, b.opt2, b.opt3, b.opt4].filter(Boolean), minutes: b.minutes }, waiterToken ? { waiterToken } : {})); toast('Enquete aberta para ' + p.sent + ' pessoas no bar.'); return view === 'bar' ? renderBar() : renderWaiter(); }
+      case 'notice-create': { const r = await rpc('notice.create', b); toast('Aviso enviado para ' + r.sent + (r.sent === 1 ? ' pessoa' : ' pessoas') + ' no bar.'); return renderBar(); }
       case 'review': await rpc('review.save', b); toast('Avaliação enviada.'); return renderVenue();
       case 'report': await rpc('social.report', b); closeSheet(); return toast('Denúncia enviada para análise.');
       case 'sup-reply': await rpc('admin.supportReply', { ticketId: b.ticketId, reply: b.reply, close: f.close.checked }); closeSheet(); toast('Resposta enviada.'); return renderAdmin();

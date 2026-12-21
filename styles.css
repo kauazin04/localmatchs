@@ -504,3 +504,71 @@ body.sup-on{overflow:hidden}
 .sup-top{display:none}
 .shell:has(.deck) .sup-top{display:grid}
 .shell:has(.deck)~.sup-fab{display:none}
+
+/* ---------- noite no bar: modo do rolê, avisos, enquete do DJ, ajuda discreta, resumo ---------- */
+.mode-bar{display:flex;gap:6px;align-items:center;margin:-4px 0 12px;padding:4px;border-radius:999px;background:var(--surface);border:1px solid var(--line)}
+.mode-bar>button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;border-radius:999px;font-size:13px;font-weight:600;color:var(--muted);transition:background .15s,color .15s}
+.mode-bar>button.on{background:linear-gradient(180deg,var(--red),var(--red2));color:#fff;box-shadow:0 6px 20px -8px #ff1a3caa}
+.mode-bar>.mode-recap{flex:none;width:36px;color:var(--yellow);background:#ffc44d14}
+.help-btn{color:var(--muted)}
+.help-btn.on{color:var(--yellow);background:#ffc44d1a}
+.notice-card{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:var(--r-md);background:var(--surface);border:1px solid var(--line2);margin-bottom:10px;animation:pop .35s ease both}
+.notice-card.promo{background:radial-gradient(120% 140% at 0% 0%,#ffc44d24,transparent 60%),var(--surface);border-color:#ffc44d55}
+.notice-card .grow{flex:1;min-width:0}
+.notice-card b{display:block;font-size:15px}
+.notice-card small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.notice-ic{width:36px;height:36px;border-radius:12px;display:grid;place-items:center;flex:none;background:#ffc44d1f;color:var(--yellow)}
+.notice-ic .ic{width:18px;height:18px}
+.notice-tag{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--yellow);margin-bottom:2px}
+.poll-card{padding:14px;border-radius:var(--r-md);background:radial-gradient(120% 140% at 100% 0%,#a855f72a,transparent 60%),var(--surface);border:1px solid #a855f755;margin-bottom:12px;animation:pop .35s ease both}
+.poll-card .notice-ic{background:#a855f724;color:#c99bff}
+.poll-card .notice-tag{color:#c99bff}
+.poll-card.closed{border-color:var(--line2)}
+.poll-head{display:flex;gap:12px;align-items:center}
+.poll-head .grow{flex:1;min-width:0}
+.poll-head b{display:block;font-size:15.5px}
+.poll-opts{display:grid;gap:8px;margin-top:12px}
+.poll-opt{position:relative;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:0 14px;border-radius:14px;background:var(--surface2);border:1px solid var(--line2);font-size:14px;font-weight:500;text-align:left;overflow:hidden}
+button.poll-opt:active{transform:scale(.98)}
+button.poll-opt .ic{color:#c99bff}
+.poll-opt.res i{position:absolute;left:0;top:0;bottom:0;background:#a855f733;transition:width .6s cubic-bezier(.2,.8,.2,1)}
+.poll-opt.res.lead i{background:linear-gradient(90deg,#a855f766,#ff1a3c55)}
+.poll-opt.res span,.poll-opt.res b{position:relative}
+.poll-opt.res.mine{border-color:#c99bff}
+.poll-opt.res.mine span::after{content:" · seu voto";color:#c99bff;font-size:12px}
+.poll-foot{margin-top:10px;font-size:12px;color:var(--muted2)}
+.poll-foot b{color:var(--text)}
+.help-live{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;margin-bottom:10px;border-radius:var(--r-md);background:#ffc44d14;border:1px solid #ffc44d55;color:var(--yellow);text-align:left}
+.help-live .grow{flex:1;min-width:0}.help-live b{display:block;color:var(--text)}.help-live small{color:var(--muted);font-size:12.5px}
+.help-status{display:flex;align-items:center;gap:10px;padding:14px;border-radius:var(--r-md);background:#ffc44d14;border:1px solid #ffc44d44}
+.help-status.on_way{background:#2fd27a14;border-color:#2fd27a44}
+.help-status.open .live{background:var(--yellow);box-shadow:0 0 0 4px #ffc44d22}
+.help-reasons{display:grid;gap:8px}
+.help-reason{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:var(--surface2);border:1px solid var(--line2);font-size:14.5px;cursor:pointer}
+.help-reason:has(input:checked){border-color:var(--red);background:var(--red-soft)}
+.help-reason input{accent-color:var(--red)}
+.sheet h2 .ic{vertical-align:-3px;color:var(--yellow)}
+.help-alert{border-color:#ffc44d66;background:radial-gradient(120% 80% at 0% 0%,#ffc44d1a,transparent 60%),var(--surface)}
+.help-alert h3 .ic{color:var(--yellow)}
+.help-item{align-items:flex-start}
+.help-item>img{width:72px;height:72px;border-radius:14px;object-fit:cover;flex:none}
+.help-item .btn-row{margin-top:8px}
+.recap-img{display:block;width:min(100%,300px);aspect-ratio:9/16;margin:0 auto;border-radius:20px;border:1px solid var(--line2);box-shadow:0 30px 60px -30px #ff1a3c88}
+.chill .pin-pulse{color:#c99bff}
+.notice-card{padding:10px 12px;margin-bottom:8px}
+.notice-card small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.poll-strip{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;margin-bottom:12px;border-radius:var(--r-md);text-align:left;background:radial-gradient(120% 140% at 100% 0%,#a855f72a,transparent 60%),var(--surface);border:1px solid #a855f755;animation:pop .35s ease both}
+.poll-strip .grow{flex:1;min-width:0}
+.poll-strip b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.poll-strip small{display:block;color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.poll-strip .notice-ic{background:#a855f724;color:#c99bff}
+.poll-strip .notice-tag{color:#c99bff}
+.poll-cta{flex:none;padding:8px 14px;border-radius:999px;background:var(--surface2);border:1px solid var(--line2);font-size:13px;font-weight:600}
+.poll-strip.hot .poll-cta{background:linear-gradient(180deg,#a855f7,#7e22ce);border-color:#c99bff;color:#fff;box-shadow:0 6px 20px -8px #a855f7}
+.sheet .poll-card{margin:4px 0 0}
+.sheet h2 .ic.dj{color:#c99bff}
+.help-btn.on{color:#2fd27a;background:#2fd27a1a}
+/* com avisos/enquete no topo, o card fica um pouco menor para os botões continuarem visíveis */
+.page:has(#night-extras>*) .deck{height:min(52svh,500px);min-height:340px}
+.help-item{min-width:0}
+.help-item b{white-space:normal}
