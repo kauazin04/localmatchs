@@ -1355,23 +1355,57 @@ function redeemTypeSheet(tip) {
   setTimeout(() => { const i = $('#lm-sheet input[name=code]'); i && i.focus(); }, 80);
 }
 const codeFromQr = raw => { raw = String(raw || '').trim(); try { const c = new URL(raw).searchParams.get('resgate'); if (c) return c; } catch (e) {} return /^[A-Za-z0-9]{3}-?[0-9]{2}$/.test(raw) ? raw : ''; };
-async function scanRedeemQr() {
-  if (!('BarcodeDetector' in window) || !navigator.mediaDevices) return redeemTypeSheet(true);
-  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); } catch (e) { return redeemTypeSheet(true); }
-  const det = new window.BarcodeDetector({ formats: ['qr_code'] });
-  const box = document.createElement('div'); box.className = 'qr-screen scan'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Ler QR de retirada');
-  box.innerHTML = `<button class="icon-btn qr-close" aria-label="Fechar">${icon('x')}</button><div class="qr-in"><h2>Aponte para o QR do cliente</h2><div class="scan-frame"><video playsinline muted autoplay></video></div><button class="btn ghost sm" data-type>Digitar código</button></div>`;
+/* Leitor de QR da câmera. Usa o BarcodeDetector do navegador quando existe (Android/Chrome)
+ * e, no iPhone, a biblioteca jsQR (js/jsQR.js, carregada só quando precisa). */
+let jsQrLoad = null;
+function loadJsQr() {
+  if (window.jsQR) return Promise.resolve(window.jsQR);
+  return jsQrLoad = jsQrLoad || new Promise((ok, fail) => { const sc = document.createElement('script'); sc.src = 'js/jsQR.js'; sc.onload = () => window.jsQR ? ok(window.jsQR) : fail(new Error('jsQR')); sc.onerror = () => { jsQrLoad = null; fail(new Error('jsQR')); }; document.head.appendChild(sc); });
+}
+/* Abre a câmera e chama onRaw(texto) a cada QR lido; se onRaw devolver true, fecha. Devolve false se não deu para abrir a câmera. */
+async function openScanner({ title, hint = '', color = 'amber', extra = '', onExtra, onRaw }) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return false;
+  let decode;
+  try {
+    if ('BarcodeDetector' in window && (await window.BarcodeDetector.getSupportedFormats()).includes('qr_code')) { const det = new window.BarcodeDetector({ formats: ['qr_code'] }); decode = async v => { const c = await det.detect(v); return c[0] ? c[0].rawValue : ''; }; }
+  } catch (e) {}
+  if (!decode) {
+    let lib; try { lib = await loadJsQr(); } catch (e) { return false; }
+    const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+    decode = async v => { const w = v.videoWidth, h = v.videoHeight; if (!w || !h) return ''; const k = Math.min(1, 640 / Math.max(w, h)); cv.width = Math.round(w * k); cv.height = Math.round(h * k); cx.drawImage(v, 0, 0, cv.width, cv.height); const r = lib(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height, { inversionAttempts: 'dontInvert' }); return r ? r.data : ''; };
+  }
+  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); } catch (e) { return false; }
+  const box = document.createElement('div'); box.className = 'qr-screen scan'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', title);
+  box.innerHTML = `<button class="icon-btn qr-close" aria-label="Fechar">${icon('x')}</button><div class="qr-in"><h2>${esc(title)}</h2>${hint ? `<p class="muted" style="margin:6px 0 0">${esc(hint)}</p>` : ''}<div class="scan-frame ${color}"><video playsinline muted autoplay></video></div>${extra ? `<button class="btn ghost sm" data-extra>${esc(extra)}</button>` : ''}</div>`;
   document.body.appendChild(box);
-  const video = box.querySelector('video'); video.srcObject = stream;
-  let done = false; const stop = () => { done = true; stream.getTracks().forEach(t => t.stop()); box.remove(); };
+  const video = box.querySelector('video'); video.setAttribute('playsinline', ''); video.srcObject = stream;
+  let done = false; const stop = () => { if (done) return; done = true; stream.getTracks().forEach(t => t.stop()); box.remove(); };
   box.querySelector('.qr-close').addEventListener('click', stop);
-  box.querySelector('[data-type]').addEventListener('click', () => { stop(); redeemTypeSheet(); });
+  const ex = box.querySelector('[data-extra]'); if (ex) ex.addEventListener('click', () => { stop(); onExtra && onExtra(); });
   const tick = async () => {
     if (done) return;
-    try { const c = await det.detect(video), code = c[0] && codeFromQr(c[0].rawValue); if (code) { stop(); try { navigator.vibrate && navigator.vibrate(60); } catch (e) {} return redeemCode(code); } } catch (e) {}
-    setTimeout(tick, 250);
+    try { const raw = await decode(video); if (raw && await onRaw(raw)) { try { navigator.vibrate && navigator.vibrate(60); } catch (e) {} return stop(); } } catch (e) {}
+    setTimeout(tick, 200);
   };
   video.addEventListener('playing', tick, { once: true });
+  try { await video.play(); } catch (e) {}
+  return true;
+}
+async function scanRedeemQr() {
+  const ok = await openScanner({ title: 'Aponte para o QR do cliente', extra: 'Digitar código', onExtra: () => redeemTypeSheet(), onRaw: raw => { const code = codeFromQr(raw); if (!code) return false; setTimeout(() => redeemCode(code)); return true; } });
+  if (!ok) redeemTypeSheet(true);
+}
+/* Check-in: lê o QR LOCALMATCH’S da entrada do bar dentro do próprio app. */
+const checkinFromQr = raw => { try { const u = new URL(String(raw || '').trim()), venueId = clean(u.searchParams.get('venue')), qrToken = clean(u.searchParams.get('qr')); return venueId && qrToken ? { venueId, qrToken } : null; } catch (e) { return null; } };
+let badQrToast = 0;
+async function scanCheckinQr() {
+  closeSheet();
+  const ok = await openScanner({ title: 'Escaneie o QR Code do bar', hint: 'Aponte para o QR Code LOCALMATCH’S da entrada.', color: 'red', onRaw: raw => {
+    const q = checkinFromQr(raw);
+    if (!q) { if (Date.now() - badQrToast > 3000) { badQrToast = Date.now(); toast('Esse não é um QR Code de check-in do LOCALMATCH’S.', true); } return false; }
+    boot.venueId = q.venueId; boot.qrToken = q.qrToken; setTimeout(() => autoCheckin()); return true;
+  } });
+  if (!ok) toast('Não deu para abrir a câmera. Libere o acesso à câmera para o LOCALMATCH’S nas configurações do celular e tente de novo.', true);
 }
 async function redeemCode(code) {
   const refresh = () => view === 'waiter' ? renderWaiter().catch(() => {}) : null;
@@ -1758,7 +1792,7 @@ app.addEventListener('click', async e => {
         case 'logout': try { await rpc('auth.logout'); } catch (err) {} return forceLogout(), toast('Você saiu da conta.');
         case 'leave-checkin': if (!(await ask('Sair do bar?', 'Sua foto da noite será removida e você deixa de aparecer para as pessoas daqui.', 'Sair do bar', true))) return; await rpc('checkin.leave'); toast('Você saiu do bar.'); await renderView('home'); if (await ask('Sua noite acabou', 'Quer gerar o resumo da noite para postar nos Stories?', 'Gerar resumo')) await recapSheet(); return;
         case 'refresh-venue': return withBusy(b, async () => { const v = await rpc('venue.mine'); if (v && v.status === 'approved') { const d = await rpc('auth.me'); me = d.user; toast('Cadastro aprovado. Painel liberado.'); return renderBar(); } toast(v && v.status === 'rejected' ? 'O cadastro precisa de ajustes.' : 'Seu cadastro ainda está em análise.'); });
-        case 'scan-help': return sheet(`<h2>Como fazer check-in</h2><div class="list" style="margin:14px 0 18px">${[['store', 'Vá até um bar participante'], ['qr', 'Abra a câmera e escaneie o QR Code LOCALMATCH’S da entrada'], ['gps', 'Permita o acesso à localização (raio de 150 m)'], ['clock', 'Pronto: seu check-in vale por 6 horas']].map(([i, t], k) => `<div class="item"><span class="item-ic">${icon(i)}</span><span class="grow"><small>Passo ${k + 1}</small><b style="white-space:normal">${t}</b></span></div>`).join('')}</div><button class="btn" data-view="venues">Ver bares participantes</button>`);
+        case 'scan-help': return sheet(`<h2>Como fazer check-in</h2><div class="list" style="margin:14px 0 18px">${[['store', 'Vá até um bar participante'], ['qr', 'Toque em “Escanear QR Code” e aponte para o QR LOCALMATCH’S da entrada'], ['gps', 'Permita o acesso à localização (raio de 150 m)'], ['clock', 'Pronto: seu check-in vale por 6 horas']].map(([i, t], k) => `<div class="item"><span class="item-ic">${icon(i)}</span><span class="grow"><small>Passo ${k + 1}</small><b style="white-space:normal">${t}</b></span></div>`).join('')}</div><button class="btn" data-action="scan-checkin">${icon('qr', 'sm')} Escanear QR Code</button><button class="btn outline" data-view="venues" style="margin-top:10px">Ver bares participantes</button>`);
         case 'refresh-discover': return renderView('home');
         case 'swipe-left': closeSheet(); return swipe('left');
         case 'swipe-right': closeSheet(); return swipe('right');
@@ -1767,6 +1801,7 @@ app.addEventListener('click', async e => {
         case 'send-drink': closeSheet(); return withBusy(b, () => sendDrinkUi(false));
         case 'drink-for-me': closeSheet(); return withBusy(b, async () => { await sendDrinkUi(true); if ($('#lm-sheet') && b.closest('.drink-strip')) b.classList.add('on'); });
         case 'redeem-scan': return scanRedeemQr();
+        case 'scan-checkin': return scanCheckinQr();
         case 'redeem-type': return redeemTypeSheet();
         case 'close-match': $('.match-screen')?.remove(); return renderDeck();
         case 'night-photo': return nightPhotoSheet();

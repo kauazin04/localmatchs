@@ -777,3 +777,4 @@ body.is-plus .likes-timer .lt-bar i{background:linear-gradient(90deg,var(--red),
 body.is-plus .timer,body.is-plus .likes-timer .lt-count.out{color:#c4b5fd}
 body.is-plus .timebar i{background:linear-gradient(90deg,var(--red),#c4b5fd)}
 body.is-plus .sup-opt{color:#ddd6fe}
+.scan-frame.red{border-color:var(--red)}
