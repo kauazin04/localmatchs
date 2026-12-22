@@ -778,3 +778,6 @@ body.is-plus .timer,body.is-plus .likes-timer .lt-count.out{color:#c4b5fd}
 body.is-plus .timebar i{background:linear-gradient(90deg,var(--red),#c4b5fd)}
 body.is-plus .sup-opt{color:#ddd6fe}
 .scan-frame.red{border-color:var(--red)}
+.pay-opts.plus-pay{grid-template-columns:repeat(2,1fr)}
+.plus-pay .pay-opt .pay-ic{background:var(--plus-soft);color:#a78bfa}
+.plus-pay .pay-opt:has(input:checked){border-color:var(--plus);background:#8b5cf614;box-shadow:0 0 0 3px #8b5cf622}

@@ -993,13 +993,21 @@ async function renderPlus() {
 function plusSubBox(c, pk, active) {
   const price = money(pk.cents / 100);
   if (c.plusSub === 'authorized') return `<div class="card" style="margin-top:14px"><b>Assinatura mensal ativa</b><p class="tiny" style="margin:4px 0 10px">${price} por mês no cartão, pelo Mercado Pago. Se cancelar, o Plus continua até o fim dos dias já pagos.</p><button class="btn ghost sm" data-action="cancel-plus-sub">Cancelar renovação</button></div>`;
-  const pix = `<button class="btn ghost" data-action="buy-plus" style="margin-top:8px">Pagar 1 mês no Pix · ${price}</button>
-    <p class="tiny">No Pix você paga só 1 mês (30 dias). Não renova e nada é cobrado depois.</p>`;
-  const card = `<button class="btn plus" data-action="sub-plus" style="margin-top:${active ? 0 : 14}px">Assinar no cartão · ${price}/mês</button>
-    <p class="tiny">No cartão é automático: cobra agora e depois todo mês, pelo Mercado Pago. Cancele quando quiser, aqui mesmo.</p>`;
-  if (active) return `<div class="card" style="margin-top:14px"><b>Seu Plus não renova sozinho</b><p class="tiny" style="margin:4px 0 10px">Ele acaba em ${esc(fmtDate(c.plusUntil))} e nada é cobrado depois. Para continuar, escolha abaixo: cada pagamento soma 30 dias depois dos que você já tem.</p>${card}${pix}</div>`;
-  return card + pix;
+  const pay = `<button class="btn plus" data-action="plus-pay" data-price="${esc(price)}" style="margin-top:${active ? 0 : 14}px">${active ? 'Continuar com o Plus' : 'Assinar o Plus'} · ${price}</button>`;
+  if (active) return `<div class="card" style="margin-top:14px"><b>Seu Plus não renova sozinho</b><p class="tiny" style="margin:4px 0 10px">Ele acaba em ${esc(fmtDate(c.plusUntil))} e nada é cobrado depois. Cada pagamento soma 30 dias depois dos que você já tem.</p>${pay}</div>`;
+  return pay;
 }
+/* Um botão só para pagar o Plus; a forma de pagamento é escolhida aqui. Cartão = assinatura automática; Pix = 1 mês, pagamento único. */
+function plusPaySheet(price) {
+  const opt = (v, ic, title, sub, checked) => `<label class="pay-opt" data-pay="${v}"><input type="radio" name="plusPay" value="${v}" ${checked ? 'checked' : ''}><span class="pay-ic">${icon(ic)}</span><b>${title}</b><small>${sub}</small></label>`;
+  sheet(`<h2>Como você quer pagar?</h2><p class="lead">LOCALMATCH’S Plus · ${price}</p>
+    <div class="pay-opts plus-pay" style="margin:14px 0 10px">${opt('card', 'card', 'Cartão', 'Pagamento automático todo mês', true)}${opt('pix', 'pix', 'Pix', 'Pagamento único: 1 mês', false)}</div>
+    <p class="tiny" data-plus-pay-info>No cartão é uma assinatura: cobra agora e depois todo mês, sozinho. Cancele quando quiser, no app.</p>
+    <button class="btn plus" data-action="plus-pay-go" style="margin-top:12px">Pagar ${price}</button>`);
+  const box = $('#lm-sheet'); if (!box) return;
+  box.querySelectorAll('input[name=plusPay]').forEach(r => r.addEventListener('change', () => { const pix = r.value === 'pix' && r.checked; if (!r.checked) return; box.querySelector('[data-plus-pay-info]').textContent = pix ? 'No Pix é um pagamento único: vale 1 mês (30 dias), não renova e nada é cobrado depois.' : 'No cartão é uma assinatura: cobra agora e depois todo mês, sozinho. Cancele quando quiser, no app.'; }));
+}
+
 function likesPackCard(c) {
   const pk = (c && c.likesPack) || { likes: 10, bonusSuper: 2, cents: 499 };
   const status = c && typeof c.freeLikesLeft === 'number' ? `<p class="tiny" style="margin-top:8px">Agora: ${esc(c.freeLikesLeft)} de ${esc(c.likesPerDay || 15)} curtidas grátis${c.extraLikes ? ` · ${esc(c.extraLikes)} curtida${c.extraLikes > 1 ? 's' : ''} extra${c.extraLikes > 1 ? 's' : ''} guardada${c.extraLikes > 1 ? 's' : ''}` : ''}${c.likesResetAt ? ` · renovam em <b data-reset="${esc(c.likesResetAt)}">${fmtCountdown(c.likesResetAt)}</b>` : ''}.</p>` : '';
@@ -1812,6 +1820,8 @@ app.addEventListener('click', async e => {
         case 'cookie-prefs': return consentBanner(true);
         case 'delete-account': return sheet(`<h2>Excluir conta</h2><p class="lead">Seus dados de identificação serão anonimizados. Mensagens e registros mínimos podem ser mantidos por segurança. Isso não pode ser desfeito.</p><form class="form" data-form="delete-account"><div class="field"><label>Digite EXCLUIR para confirmar</label><input name="confirm" required autocomplete="off"></div><button class="btn danger">Excluir minha conta</button></form>`);
         case 'qr-live': return qrScreen();
+        case 'plus-pay': return plusPaySheet(b.dataset.price || '');
+        case 'plus-pay-go': { const pix = ($('#lm-sheet input[name=plusPay]:checked') || {}).value === 'pix'; b.disabled = true; try { const r = await rpc(pix ? 'billing.buyPlus' : 'billing.plusSubscribe'); if (!r.url) throw new Error('Checkout não retornado.'); window.location.href = r.url; } finally { b.disabled = false; } return; }
         case 'sub-plus': { b.disabled = true; try { const r = await rpc('billing.plusSubscribe'); if (!r.url) throw new Error('Checkout não retornado.'); window.location.href = r.url; } finally { b.disabled = false; } return; }
         case 'cancel-plus-sub': { if (!(await ask('Cancelar a renovação?', 'O cartão não será mais cobrado. Seu Plus continua até o fim dos dias já pagos.', 'Cancelar renovação', true))) return; await rpc('billing.plusCancel'); viewCache.delete(cacheKey('billing.credits', {})); toast('Renovação cancelada. O Plus vale até o fim dos dias pagos.'); return renderPlus(); }
         case 'buy-plus': { b.disabled = true; try { const r = await rpc('billing.buyPlus'); if (!r.url) throw new Error('Checkout não retornado.'); window.location.href = r.url; } finally { b.disabled = false; } return; }
