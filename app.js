@@ -978,7 +978,7 @@ async function renderPlus() {
     const head = c.plusForever ? `<div class="card plus-card"><div class="eyebrow">Plus de admin</div><h3 style="margin:6px 0">Tudo ilimitado, sem prazo</h3>
       <p>Contas de admin têm o Plus completo para sempre: curtidas e Super Matches sem limite, quem curtiu você e Modo discreto.</p></div>`
       : `<div class="card plus-card"><div class="eyebrow">Seu Plus está ativo</div><h3 style="margin:6px 0">Até ${esc(fmtDate(c.plusUntil))}</h3>
-      <p>Curtidas sem limite, quem curtiu você e Super Matches. Quando vencer, é só renovar: os dias novos entram depois dos que você já tem.</p></div>`;
+      <p>Curtidas sem limite, quem curtiu você e Super Matches. ${c.plusSub === 'authorized' ? 'Sua assinatura renova sozinha todo mês no cartão. Para parar, cancele a renovação aqui embaixo.' : 'Este Plus não renova sozinho: vale até a data acima. Para continuar depois, assine o mensal aqui embaixo.'}</p></div>`;
     shell(back + hero + head + `
       <div class="card" style="margin-top:14px"><label class="switch-row"><span class="grow"><b>Modo discreto</b><small>Só vê seu perfil quem você curtiu primeiro. Ninguém mais te encontra no baralho.</small></span>
         <input type="checkbox" class="switch" data-action="toggle-discreet" ${c.discreet ? 'checked' : ''}></label></div>
