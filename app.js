@@ -978,7 +978,7 @@ async function renderPlus() {
     const head = c.plusForever ? `<div class="card plus-card"><div class="eyebrow">Plus de admin</div><h3 style="margin:6px 0">Tudo ilimitado, sem prazo</h3>
       <p>Contas de admin têm o Plus completo para sempre: curtidas e Super Matches sem limite, quem curtiu você e Modo discreto.</p></div>`
       : `<div class="card plus-card"><div class="eyebrow">Seu Plus está ativo</div><h3 style="margin:6px 0">Até ${esc(fmtDate(c.plusUntil))}</h3>
-      <p>Curtidas sem limite, quem curtiu você e Super Matches. ${c.plusSub === 'authorized' ? 'Sua assinatura renova sozinha todo mês no cartão. Para parar, cancele a renovação aqui embaixo.' : 'Este Plus não renova sozinho: vale até a data acima. Para continuar depois, assine o mensal aqui embaixo.'}</p></div>`;
+      <p>Curtidas sem limite, quem curtiu você e Super Matches.</p></div>`;
     shell(back + hero + head + `
       <div class="card" style="margin-top:14px"><label class="switch-row"><span class="grow"><b>Modo discreto</b><small>Só vê seu perfil quem você curtiu primeiro. Ninguém mais te encontra no baralho.</small></span>
         <input type="checkbox" class="switch" data-action="toggle-discreet" ${c.discreet ? 'checked' : ''}></label></div>
@@ -993,8 +993,9 @@ async function renderPlus() {
 function plusSubBox(c, pk, active) {
   const price = money(pk.cents / 100);
   if (c.plusSub === 'authorized') return `<div class="card" style="margin-top:14px"><b>Assinatura mensal ativa</b><p class="tiny" style="margin:4px 0 10px">${price} por mês no cartão, pelo Mercado Pago. Se cancelar, o Plus continua até o fim dos dias já pagos.</p><button class="btn ghost sm" data-action="cancel-plus-sub">Cancelar renovação</button></div>`;
-  return `<button class="btn plus" data-action="sub-plus" style="margin-top:14px">${active ? 'Ativar renovação mensal' : 'Assinar mensal'} · ${price}/mês</button>
-    <p class="tiny">Cobrado todo mês no cartão pelo Mercado Pago. Cancele quando quiser, aqui mesmo.</p>`;
+  if (active) return `<div class="card" style="margin-top:14px"><b>Seu Plus não renova sozinho</b><p class="tiny" style="margin:4px 0 10px">Ele acaba em ${esc(fmtDate(c.plusUntil))} e nada é cobrado depois. Se quiser continuar, assine o mensal: o cartão é cobrado agora e depois uma vez por mês, e cada mês pago soma 30 dias depois dos que você já tem. Cancele quando quiser, aqui mesmo.</p><button class="btn plus" data-action="sub-plus">Assinar mensal · ${price}/mês</button></div>`;
+  return `<button class="btn plus" data-action="sub-plus" style="margin-top:14px">Assinar mensal · ${price}/mês</button>
+    <p class="tiny">Cobrado no cartão agora e depois uma vez por mês, pelo Mercado Pago. Cancele quando quiser, aqui mesmo.</p>`;
 }
 function likesPackCard(c) {
   const pk = (c && c.likesPack) || { likes: 10, bonusSuper: 2, cents: 499 };
