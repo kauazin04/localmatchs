@@ -111,7 +111,7 @@ const iconFill = (name, cls = '') => `<svg class="ic fill ${cls}" viewBox="0 0 2
 
 const LOGO = `<img class="logo-pin" src="img/logo-emblema.webp" alt="" aria-hidden="true">`;
 const WORDMARK = (cls = '') => `<img class="wordmark ${cls}" src="img/logo-nome.webp" alt="LOCALMATCH’S">`;
-const WAVES = `<svg class="waves" viewBox="0 0 400 200" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="lmw" x1="0" x2="1"><stop offset="0" stop-color="#ff1a3c" stop-opacity="0"/><stop offset=".55" stop-color="#ff1a3c"/><stop offset="1" stop-color="#ff1a3c" stop-opacity=".1"/></linearGradient><filter id="lmb"><feGaussianBlur stdDeviation="7"/></filter></defs><path d="M-20 150C70 100 170 190 420 95" stroke="url(#lmw)" stroke-width="22" fill="none" filter="url(#lmb)" opacity=".55"/><path d="M-20 160C90 120 210 205 420 115" stroke="url(#lmw)" stroke-width="2.2" fill="none"/><path d="M-20 172C110 140 230 215 420 135" stroke="url(#lmw)" stroke-width="1.2" fill="none" opacity=".7"/><path d="M-20 186C130 160 250 222 420 156" stroke="url(#lmw)" stroke-width=".8" fill="none" opacity=".5"/></svg>`;
+const WAVES = `<svg class="waves" viewBox="0 0 400 200" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="lmw" x1="0" x2="1"><stop offset="0" style="stop-color:var(--red)" stop-opacity="0"/><stop offset=".55" style="stop-color:var(--red)"/><stop offset="1" style="stop-color:var(--red)" stop-opacity=".1"/></linearGradient><filter id="lmb"><feGaussianBlur stdDeviation="7"/></filter></defs><path d="M-20 150C70 100 170 190 420 95" stroke="url(#lmw)" stroke-width="22" fill="none" filter="url(#lmb)" opacity=".55"/><path d="M-20 160C90 120 210 205 420 115" stroke="url(#lmw)" stroke-width="2.2" fill="none"/><path d="M-20 172C110 140 230 215 420 135" stroke="url(#lmw)" stroke-width="1.2" fill="none" opacity=".7"/><path d="M-20 186C130 160 250 222 420 156" stroke="url(#lmw)" stroke-width=".8" fill="none" opacity=".5"/></svg>`;
 
 function toast(msg, error = false) {
   document.querySelectorAll('.toast').forEach(t => t.remove());
@@ -586,7 +586,7 @@ async function sendDrinkUi(forMe) {
   const giftItems = old ? r : (r.items || []), meItems = old ? [] : (r.pickupItems || []);
   // "Pra outra pessoa" (garçom leva) está pausado por enquanto: aparece na tela, mas indisponível.
   const gift = GIFT_ON && !!p && modes.delivery && giftItems.length > 0, mine = modes.pickup && online && meItems.length > 0;
-  if (!gift && !mine) return toast(forMe ? 'Este bar ainda não tem retirada no balcão pelo app.' : GIFT_ON ? 'Este bar ainda não tem bebidas disponíveis para envio.' : 'Mandar bebida para outra pessoa está indisponível por enquanto.', true);
+  if (!gift && !mine) return toast(modes.pickup && !online ? 'O pagamento pelo app está sendo ativado. Já já dá pra comprar sua bebida por aqui.' : modes.pickup && !meItems.length ? 'Este bar ainda não colocou bebidas no cardápio.' : forMe || !GIFT_ON ? 'Este bar ainda não tem retirada no balcão pelo app.' : 'Este bar ainda não tem bebidas disponíveis para envio.', true);
   const mode = gift ? 'gift' : 'pickup';
   const list = (items, kind) => `<div class="list drink-items" data-for="${kind}" ${kind === mode ? '' : 'hidden'}>${items.map((x, i) => `<label class="item" style="cursor:pointer"><input type="radio" name="productId" value="${esc(x.id)}" data-price="${esc(x.price)}" ${i ? '' : 'checked'} ${kind === mode ? '' : 'disabled'} style="accent-color:var(--${kind === 'pickup' ? 'amber' : 'red'});width:18px;height:18px"><span class="grow"><b>${esc(x.name)}</b><small>${esc(x.category)}${x.description ? ' · ' + esc(x.description) : ''}</small></span><b>${money(x.price)}</b></label>`).join('')}</div>`;
   const card = (kind, eyebrow, title, sub, off) => off ? `<div class="dmode ${kind} off" aria-disabled="true"><span class="dmode-eye">${eyebrow}</span><b>${title}</b><small>${sub}</small><span class="dmode-off">Indisponível por enquanto</span></div>` : `<button type="button" class="dmode ${kind} ${kind === mode ? 'on' : ''}" data-drink-mode="${kind}" aria-pressed="${kind === mode}"><span class="dmode-eye">${eyebrow}</span><b>${title}</b><small>${sub}</small></button>`;
@@ -986,17 +986,15 @@ async function renderPlus() {
     return;
   }
   shell(back + hero + `<h1 class="title" style="text-align:center;margin-top:6px">Aproveite a noite <em class="pl">sem limite</em></h1>` + plusPerks() +
-    `<div class="card plus-card" style="margin-top:14px;text-align:center"><div class="plus-price">${money(pk.cents / 100)}<small> / ${esc(pk.days)} dias</small></div>
+    `<div class="card plus-card" style="margin-top:14px;text-align:center"><div class="plus-price">${money(pk.cents / 100)}<small> / mês</small></div>
       ${plusSubBox(c, pk, false)}</div>`);
 }
-/* Duas formas de ter o Plus: mensal (o cartão é cobrado todo mês até cancelar) ou 30 dias avulso (Pix ou cartão, não renova). */
+/* Plus só por assinatura mensal (o cartão é cobrado todo mês até cancelar). */
 function plusSubBox(c, pk, active) {
   const price = money(pk.cents / 100);
   if (c.plusSub === 'authorized') return `<div class="card" style="margin-top:14px"><b>Assinatura mensal ativa</b><p class="tiny" style="margin:4px 0 10px">${price} por mês no cartão, pelo Mercado Pago. Se cancelar, o Plus continua até o fim dos dias já pagos.</p><button class="btn ghost sm" data-action="cancel-plus-sub">Cancelar renovação</button></div>`;
   return `<button class="btn plus" data-action="sub-plus" style="margin-top:14px">${active ? 'Ativar renovação mensal' : 'Assinar mensal'} · ${price}/mês</button>
-    <p class="tiny">Cobrado todo mês no cartão pelo Mercado Pago. Cancele quando quiser, aqui mesmo.</p>
-    <button class="btn ghost" data-action="buy-plus" style="margin-top:8px">${active ? 'Renovar' : 'Só 30 dias'}: +${esc(pk.days)} dias por ${price} (Pix ou cartão)</button>
-    <p class="tiny">Pagamento único. Não renova sozinho.</p>`;
+    <p class="tiny">Cobrado todo mês no cartão pelo Mercado Pago. Cancele quando quiser, aqui mesmo.</p>`;
 }
 function likesPackCard(c) {
   const pk = (c && c.likesPack) || { likes: 10, bonusSuper: 2, cents: 499 };
