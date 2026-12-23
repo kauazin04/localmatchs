@@ -471,8 +471,8 @@ function personCard(p, back = false) {
     <div class="card-shade"></div>
     ${back ? '' : `<div class="stamp like">Curtir</div><div class="stamp nope">Passar</div><div class="stamp super">Super Match</div>`}
     ${p.superMatch ? `<div class="card-top"><span class="chip red">${icon('star')} Te deu Super Match</span></div>` : p.likedYou ? `<div class="card-top"><span class="chip plus">${iconFill('heart', 'xs')} Curtiu você</span></div>` : p.mode === 'amizade' ? `<div class="card-top"><span class="chip green">${icon('users')} Amizade</span></div>` : ''}
-    <div class="card-info"><div class="card-name">${esc(p.name)}, ${esc(p.age)} <span class="verified" title="Check-in confirmado por GPS">${icon('check')}</span></div>
-      <div class="card-meta">${icon('pin')} Aqui no ${esc(checkin ? checkin.venueName : 'bar')}</div>
+    <div class="card-info"><div class="card-name">${esc(p.name)}, ${esc(p.age)} </div>
+      <div class="card-meta"><span class="here-now" title="Check-in feito neste bar"><i></i>Aqui agora</span>${icon('pin')} ${esc(checkin ? checkin.venueName : 'no bar')}</div>
       ${p.bio ? `<div class="card-bio">${esc(p.bio)}</div>` : ''}
       ${back ? '' : `<button class="icon-btn" data-action="person-info" aria-label="Ver perfil">${icon('info')}</button>`}</div>
   </article>`;
@@ -701,11 +701,13 @@ async function renderChat() {
       <span class="timer" id="chat-timer">${icon('clock')} --:--</span>
       <button class="icon-btn" data-action="chat-menu" aria-label="Opções">${icon('more')}</button></header>
     <div class="timebar"><i id="chat-bar" style="width:100%"></i></div>
+    <div class="ig-bar" id="ig-bar">${igHtml(r.ig)}</div>
     <div class="msgs" id="chat-box">${r.messages.map(bubbleHtml).join('') || `<div class="hello">${iconFill('heart')}<br>Vocês deram match! Mande o primeiro oi e combinem de se ver por aí.</div>`}</div>
     <div class="quick">${QUICK_MSGS.map(q => `<button type="button" data-quick="${esc(q)}">${esc(q)}</button>`).join('')}</div>
     <form class="composer" data-form="message"><input name="text" maxlength="500" placeholder="Digite uma mensagem..." autocomplete="off" required><button class="send-btn" aria-label="Enviar">${icon('send')}</button></form>
   </div>`;
   const box = $('#chat-box'); box.scrollTop = box.scrollHeight;
+  const igb = $('#ig-bar'); if (igb) igb.dataset.sig = igHtml(r.ig);
   tickChat(); chatTick = setInterval(tickChat, 1000);
   startChatPolling();
 }
@@ -726,6 +728,32 @@ async function refreshChat() {
   const html = r.messages.map(bubbleHtml).join('');
   if (html && box.dataset.sig !== html.length + ':' + r.messages.length) { box.innerHTML = html; box.dataset.sig = html.length + ':' + r.messages.length; if (nearBottom) box.scrollTop = box.scrollHeight; }
   chatEndsAt = Date.now() + r.match.secondsLeft * 1000;
+  paintIg(r.ig);
+}
+/* Troca de Instagram: cada um aceita; o @ só aparece quando os dois aceitaram. */
+let chatIg = null;
+function igHtml(g) {
+  chatIg = g || null;
+  if (!g) return '';
+  const who = esc(chatPerson ? chatPerson.name : 'A pessoa');
+  if (g.both) return g.handle
+    ? `<div class="ig-row done">${icon('camera', 'sm')}<span class="grow">Instagram de ${who}: <b>@${esc(g.handle)}</b><small>Fica salvo também em Avisos.</small></span><a class="btn sm" href="https://instagram.com/${encodeURIComponent(g.handle)}" target="_blank" rel="noopener">Abrir</a><button class="btn ghost sm" data-action="ig-copy">Copiar</button></div>`
+    : `<div class="ig-row done">${icon('camera', 'sm')}<span class="grow">Vocês trocaram Instagram.</span></div>`;
+  if (g.asked && !g.theyAsked) return `<div class="ig-row">${icon('camera', 'sm')}<span class="grow">Você pediu para trocar Instagram.<small>Esperando ${who} aceitar.</small></span><button class="btn ghost sm" data-action="ig-cancel">Cancelar</button></div>`;
+  if (g.theyAsked) return `<div class="ig-row ask">${icon('camera', 'sm')}<span class="grow"><b>${who} quer trocar Instagram</b><small>Os dois só veem o @ do outro se você aceitar.</small></span><button class="btn sm" data-action="ig-ask">Aceitar</button><button class="btn ghost sm" data-action="ig-decline">Agora não</button></div>`;
+  return `<button class="ig-cta" data-action="ig-ask">${icon('camera', 'sm')} Trocar Instagram</button>`;
+}
+function paintIg(g) {
+  const el = $('#ig-bar'); if (!el) return;
+  const html = igHtml(g);
+  if (el.dataset.sig !== html) { el.innerHTML = html; el.dataset.sig = html; }
+}
+function igAskSheet() {
+  const mine = chatIg && chatIg.myHandle ? chatIg.myHandle : '';
+  sheet(`<h2>${icon('camera')} Trocar Instagram</h2>
+    <p class="lead">${esc(chatPerson ? chatPerson.name : 'A pessoa')} só vê o seu @ se também aceitar a troca. E você vê o dela.</p>
+    <form class="form" data-form="ig-handle">${field('camera', `<input name="handle" value="${esc(mine)}" placeholder="@seuinstagram" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" required>`, 'Seu @ do Instagram')}
+      <button class="btn block">${icon('camera', 'sm')} Pedir troca</button></form>`);
 }
 function startChatPolling() {
   stopChat();
@@ -1229,7 +1257,7 @@ function staffNoticeHtml(list) {
 async function renderNotifications() {
   const ns = await vrpc('notification.list');
   unread = ns.filter(n => !n.read).length;
-  const ic = t => ({ match: 'heart', message: 'chat', drink: 'glass', drink_sent: 'glass', drink_status: 'glass', pickup_ready: 'glass', super_match: 'star', credits: 'star', venue_status: 'store', admin_alert: 'shield', support_reply: 'chat', moderation_warning: 'flag', moderation_suspended: 'ban', report_result: 'shield', group: 'users', group_vote: 'users', group_match: 'users', group_invite: 'users', help: 'shield', help_status: 'shield', venue_notice: 'bolt', dj_poll: 'music', dj_poll_result: 'music' }[t] || 'bell');
+  const ic = t => ({ match: 'heart', message: 'chat', instagram: 'camera', drink: 'glass', drink_sent: 'glass', drink_status: 'glass', pickup_ready: 'glass', super_match: 'star', credits: 'star', venue_status: 'store', admin_alert: 'shield', support_reply: 'chat', moderation_warning: 'flag', moderation_suspended: 'ban', report_result: 'shield', group: 'users', group_vote: 'users', group_match: 'users', group_invite: 'users', help: 'shield', help_status: 'shield', venue_notice: 'bolt', dj_poll: 'music', dj_poll_result: 'music' }[t] || 'bell');
   const extra = n => n.type === 'pickup_ready' ? `<button class="btn amber sm" style="margin-top:10px" data-view="pedidos">🎟️ Ver meu código</button>`
     : n.type === 'drink' && n.canRespond ? `<button class="btn sm" style="margin-top:10px" data-drink-profile="${esc(n.data.orderId)}">${icon('user', 'sm')} Ver perfil de ${esc(n.data.fromName || 'quem enviou')}</button>`
     : n.type === 'drink' && n.response ? `<span class="chip ${n.response === 'liked' ? 'red' : ''}" style="margin-top:8px">${n.response === 'liked' ? 'Você curtiu de volta' : 'Dispensada'}</span>`
@@ -1536,7 +1564,7 @@ async function renderAdmin() {
   shell(pageHead('Controle da plataforma', 'Administração') +
     `<div class="stats"><div class="stat"><b>${ov.users}</b><span>Contas</span></div><div class="stat"><b>${ov.activeUsers}</b><span>Ativas</span></div><div class="stat hot"><b>${ov.pendingVenues}</b><span>Bares em análise</span></div><div class="stat hot"><b>${ov.reports}</b><span>Denúncias abertas</span></div><div class="stat hot"><b>${ov.support || 0}</b><span>Chamados abertos</span></div></div>
     ${adminSupportCard(tickets)}
-    <div class="card"><div class="row between"><h3>${icon('chart', 'sm')} Financeiro · margem de ${fin.feePct}%</h3><button class="btn ghost sm" data-action="finance-csv">${icon('download', 'sm')} Baixar planilha</button></div>
+    <div class="card"><div class="row between"><h3>${icon('chart', 'sm')} Financeiro · taxa ${esc(fin.feeLabel || '')}</h3><button class="btn ghost sm" data-action="finance-csv">${icon('download', 'sm')} Baixar planilha</button></div>
       <p class="tiny" style="margin:4px 0 12px">Só a administração vê esta parte. O cliente vê o preço final e o bar vê o preço dele. ${fin.onlinePay ? 'Pix e cartão ativos.' : 'Pix e cartão desligados: falta configurar o Mercado Pago.'}</p>
       <div class="stats"><div class="stat"><b>${fin.totals.delivered}</b><span>Bebidas entregues</span></div><div class="stat"><b>${R(fin.totals.salesCents)}</b><span>Vendido pelo app</span></div><div class="stat hot"><b>${R(fin.totals.feeCents)}</b><span>Nossa parte</span></div><div class="stat"><b>${R(fin.totals.refundCents)}</b><span>A devolver a clientes</span></div></div>
       <div class="table-wrap" style="margin-top:12px"><table class="table"><thead><tr><th>Bar</th><th>Entregues</th><th>Nossa parte</th><th>Pago no app: repassar ao bar</th><th>No caixa: o bar nos deve</th><th>Saldo</th></tr></thead><tbody>${fin.venues.map(v => `<tr><td>${esc(v.name)}</td><td>${v.delivered}</td><td>${R(v.feeCents)}</td><td>${R(v.appBarCents)}</td><td>${R(v.counterFeeCents)}</td><td><b style="color:${v.balanceCents >= 0 ? 'var(--green)' : 'var(--red)'}">${v.balanceCents >= 0 ? 'Bar nos paga ' : 'Pagamos ao bar '}${R(Math.abs(v.balanceCents))}</b></td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nenhuma bebida entregue ainda.</td></tr>'}</tbody></table></div>
@@ -1876,6 +1904,10 @@ app.addEventListener('click', async e => {
           } catch (err) { if (err.name !== 'AbortError') toast('Não foi possível compartilhar.', true); }
           return;
         case 'chat-menu': return chatMenu();
+        case 'ig-ask': if (!chatIg || !chatIg.hasMine) return igAskSheet(); return withBusy(b, async () => { const g = await rpc('chat.instagram', { matchId: activeMatch, action: 'ask' }); paintIg(g); toast(g.both ? 'Pronto! Vocês trocaram Instagram.' : 'Pedido enviado.'); });
+        case 'ig-cancel': return withBusy(b, async () => { paintIg(await rpc('chat.instagram', { matchId: activeMatch, action: 'cancel' })); toast('Pedido cancelado.'); });
+        case 'ig-decline': return withBusy(b, async () => { paintIg(await rpc('chat.instagram', { matchId: activeMatch, action: 'decline' })); });
+        case 'ig-copy': { const h = chatIg && chatIg.handle ? '@' + chatIg.handle : ''; if (!h) return; try { await navigator.clipboard.writeText(h); toast('Copiado: ' + h); } catch (_) { toast(h); } return; }
         case 'unmatch': closeSheet(); if (!(await ask('Desfazer match?', 'A conversa será encerrada para vocês dois.', 'Desfazer', true))) return; await rpc('social.unmatch', { matchId: activeMatch }); activeMatch = null; toast('Match desfeito.'); return renderView('matches');
         case 'block-from-chat': closeSheet(); if (!chatPerson || !chatPerson.id) throw new Error('Match indisponível.'); if (!(await ask('Bloquear ' + chatPerson.name + '?', 'Vocês não vão mais se ver no app e a conversa será encerrada.', 'Bloquear', true))) return; await rpc('social.block', { targetId: chatPerson.id }); activeMatch = null; toast('Usuário bloqueado.'); return renderView('matches');
         case 'report-from-chat': if (!chatPerson || !chatPerson.id) throw new Error('Match indisponível.'); return sheet(`<h2>Denunciar ${esc(chatPerson.name)}</h2><p class="lead">A equipe LOCALMATCH’S vai analisar. Se estiver em perigo, procure a segurança do bar ou ligue 190.</p><form class="form" data-form="report"><input type="hidden" name="targetId" value="${esc(chatPerson.id)}"><div class="field"><label>Motivo</label><select name="reason"><option>Assédio</option><option>Perfil falso</option><option>Conteúdo inadequado</option><option>Comportamento abusivo</option><option>Menor de idade</option><option>Outro</option></select></div><div class="field"><textarea name="details" maxlength="500" placeholder="Detalhes (opcional)"></textarea></div><button class="btn danger">Enviar denúncia</button></form>`);
@@ -1966,6 +1998,7 @@ app.addEventListener('submit', async e => {
         closeSheet(); toast('Foto da noite publicada.'); return renderView('home');
       }
       case 'delete-account': await rpc('profile.delete', { confirm: b.confirm }); closeSheet(); forceLogout(); return toast('Conta excluída.');
+      case 'ig-handle': { const g = await rpc('chat.instagram', { matchId: activeMatch, action: 'ask', handle: b.handle }); closeSheet(); paintIg(g); return toast(g.both ? 'Pronto! Vocês trocaram Instagram.' : 'Pedido enviado. Agora é só esperar o aceite.'); }
       case 'message': {
         const text = b.text.trim(); if (!text) return;
         f.text.value = '';
@@ -2314,7 +2347,7 @@ function supOwner() {
     { label: 'Repasse e pagamentos do bar', go: supOwnerMoney }, { label: 'Garçom e pedidos', go: supOwnerWaiter }, ...supBack()]);
 }
 function supOwnerMoney() {
-  supSay(['Como funciona o dinheiro:', '• Pago no app (Pix ou cartão): repassamos ao bar toda semana o preço cheio do seu cardápio.\n• Pago no caixa: o dinheiro fica com o bar, e o bar repassa semanalmente os 10% da plataforma.\n• O cliente paga o preço do bar + 10%. O bar nunca perde nada.', 'Os valores aparecem no relatório semanal.'], [
+  supSay(['Como funciona o dinheiro:', '• Pago no app (Pix ou cartão): repassamos ao bar toda semana o preço cheio do seu cardápio.\n• Pago no caixa: o dinheiro fica com o bar, e o bar repassa semanalmente a taxa da plataforma.\n• O cliente paga o preço do bar + a taxa: 15% sobre os primeiros R$ 25, 10% sobre o que passa de R$ 25 até R$ 100 e 5% sobre o que passa de R$ 100. O bar nunca perde nada.', 'Os valores aparecem no relatório semanal.'], [
     { label: 'O repasse não caiu', go: () => supTicketAsk('finance', 'Repasse ao bar não recebido', 'Qual semana e qual valor você esperava?') }, ...supDone()]);
 }
 function supOwnerWaiter() {
