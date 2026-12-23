@@ -53,6 +53,23 @@ const stars = avg => { const r = Math.round(Number(avg) || 0); return '★'.repe
 const hue = id => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) % 360; return 330 + (h % 50); };
 const coverStyle = id => `background:radial-gradient(80% 90% at 20% 10%,hsl(${hue(id)} 85% 32%),transparent 70%),radial-gradient(70% 80% at 90% 100%,hsl(${hue(id) + 20} 80% 22%),transparent 70%),#140608`;
 
+/* Converte "DD/MM/AAAA" para "AAAA-MM-DD" (formato que o servidor já recebia) e valida a data e a idade. */
+function isoBirth(v) {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(v || '').trim());
+  if (!m) throw new Error('Digite a data como dia/mês/ano. Ex.: 25/03/2000.');
+  const [, dd, mm, yyyy] = m, d = new Date(+yyyy, +mm - 1, +dd), now = new Date();
+  if (+yyyy < 1900 || d.getDate() !== +dd || d.getMonth() !== +mm - 1) throw new Error('Essa data de nascimento não existe.');
+  if (d > new Date(now.getFullYear() - 18, now.getMonth(), now.getDate())) throw new Error('É preciso ter 18 anos ou mais.');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/* Atalhos do chat, busca de bares e relatório da noite */
+const QUICK_MSGS = ['Tô no balcão 🍹', 'Tô perto da pista 💃', 'Tô na entrada 🚪', 'Bora se encontrar? 👋', 'Como você tá vestido(a)? 👀'];
+let venueQuery = '', warnedChat = null, nightReport = '';
+function filterVenues() {
+  const q = venueQuery.trim().toLowerCase();
+  document.querySelectorAll('.venue-card').forEach(c => { c.style.display = c.textContent.toLowerCase().includes(q) ? '' : 'none'; });
+}
 /* Ícones (SVG 24x24) */
 const ICONS = {
   music: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
@@ -267,7 +284,7 @@ function authFormHtml() {
       ${field('user', '<input name="name" placeholder="Nome completo" required maxlength="100" autocomplete="name">')}
       ${field('id', '<input name="cpf" inputmode="numeric" placeholder="CPF" maxlength="14" required data-mask="cpf">')}
       ${field('mail', '<input name="email" type="email" placeholder="E-mail" required autocomplete="email">')}
-      ${field('calendar', '<input name="birthDate" type="date" required>', 'Data de nascimento')}
+      ${field('calendar', '<input name="birthDate" inputmode="numeric" placeholder="DD/MM/AAAA" maxlength="10" required autocomplete="bday" data-mask="date">', 'Data de nascimento (dia/mês/ano)')}
       <div class="grid2">
         ${field('', `<select name="gender" required><option value="">Selecione</option>${GENDERS.map(g => `<option>${g}</option>`).join('')}</select>`, 'Eu sou')}
         ${field('', `<select name="interest" required><option value="">Selecione</option>${INTERESTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>`, 'Quero conhecer')}
@@ -634,10 +651,12 @@ function nightPhotoSheet() {
 async function renderVenues() {
   const list = await vrpc('venue.list');
   shell(pageHead('Estabelecimentos', 'Bares com <em>LOCALMATCH’S</em>', 'A descoberta libera quando você escaneia o QR Code no próprio bar.') +
+    `<div class="field" style="margin-bottom:12px"><div class="input"><input type="search" data-venue-search placeholder="Buscar por nome, rua ou cidade" aria-label="Buscar bar" value="${esc(venueQuery)}"></div></div>` +
     `<div class="list venue-list" style="display:grid;gap:12px">${list.map(v => `<button class="venue-card" data-venue="${esc(v.id)}">
       <div class="cover" style="${coverStyle(v.id)}">${v.cover ? `<img src="${esc(v.cover)}" alt="">` : icon('glass')}<span class="chip green">${icon('users')} ${esc(v.presentCount)} agora</span></div>
       <div class="venue-body"><b>${esc(v.name)}</b><small>${icon('pin', 'xs')} ${esc(v.address)}, ${esc(v.city)} - ${esc(v.state)}</small><small><span class="stars">${stars(v.rating.average)}</span> ${v.rating.average || '—'} (${esc(v.rating.count)})</small></div>
     </button>`).join('') || empty('store', 'Nenhum bar por aqui ainda', 'Os estabelecimentos aprovados aparecem nesta lista.')}</div>`);
+  filterVenues();
 }
 async function renderVenue() {
   const v = await vrpc('venue.public', { venueId: currentVenue });
@@ -683,6 +702,7 @@ async function renderChat() {
       <button class="icon-btn" data-action="chat-menu" aria-label="Opções">${icon('more')}</button></header>
     <div class="timebar"><i id="chat-bar" style="width:100%"></i></div>
     <div class="msgs" id="chat-box">${r.messages.map(bubbleHtml).join('') || `<div class="hello">${iconFill('heart')}<br>Vocês deram match! Mande o primeiro oi e combinem de se ver por aí.</div>`}</div>
+    <div class="quick">${QUICK_MSGS.map(q => `<button type="button" data-quick="${esc(q)}">${esc(q)}</button>`).join('')}</div>
     <form class="composer" data-form="message"><input name="text" maxlength="500" placeholder="Digite uma mensagem..." autocomplete="off" required><button class="send-btn" aria-label="Enviar">${icon('send')}</button></form>
   </div>`;
   const box = $('#chat-box'); box.scrollTop = box.scrollHeight;
@@ -694,6 +714,8 @@ function tickChat() {
   const t = $('#chat-timer'), bar = $('#chat-bar');
   if (t) t.innerHTML = icon('clock') + ` ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   if (bar) bar.style.width = Math.min(100, s / 18) + '%';
+  if (t) t.style.color = s <= 300 ? 'var(--yellow)' : '';
+  if (s > 0 && s <= 300 && view === 'chat' && warnedChat !== activeMatch) { warnedChat = activeMatch; toast('Faltam menos de 5 minutos. Que tal combinar onde se encontrar?'); }
   if (s <= 0 && view === 'chat') { clearViewTimers(); toast('Esta conversa expirou.'); activeMatch = null; renderView('matches'); }
 }
 async function refreshChat() {
@@ -1254,10 +1276,15 @@ async function renderBar() {
   if (uiRole() !== 'owner' && uiRole() !== 'admin') { const fresh = await vrpc('auth.me'); me = fresh.user; }
   const d = v.dashboard || {}, menu = v.menu || { categories: [], products: [] };
   const live = await vrpc('staff.panel').catch(() => null);
+  nightReport = [`Relatório LOCALMATCH’S: ${v.name}`, `Gerado em ${fmtDate(new Date())}`, '',
+    `Presentes agora: ${d.present || 0}`, `Check-ins em 24h: ${d.visits24h || 0}`, `Matches em 24h: ${d.matches24h || 0}`,
+    `Pedidos pendentes: ${d.ordersPending || 0}`,
+    `Avaliação: ${(d.rating && d.rating.average) || 'sem nota'} (${d.reviews || 0} avaliações)`].join('\n');
   const catName = id => (menu.categories.find(c => c.id === id) || {}).name || '';
   shell(`${pageHead('Painel do estabelecimento', esc(v.name))}
     <div class="chips" style="margin:-8px 0 16px"><span class="chip green">${icon('check')} Aprovado</span><span class="chip">${icon('star')} ${esc(d.rating ? d.rating.average || 0 : 0)} · ${esc(d.reviews || 0)} avaliações</span>${v.lat === '' || v.lat == null ? `<span class="chip red">${icon('gps')} Localização pendente</span>` : `<span class="chip">${icon('gps')} Localização salva</span>`}</div>
     <div class="stats"><div class="stat hot"><b>${esc(d.present || 0)}</b><span>Presentes agora</span></div><div class="stat"><b>${esc(d.visits24h || 0)}</b><span>Check-ins em 24h</span></div><div class="stat"><b>${esc(d.matches24h || 0)}</b><span>Matches em 24h</span></div><div class="stat"><b>${esc(d.ordersPending || 0)}</b><span>Pedidos pendentes</span></div></div>
+    <button class="btn ghost" data-action="night-report" style="margin-top:14px">${icon('sparkle', 'sm')} Relatório da noite</button>
     ${live ? `<div style="margin-top:14px">${staffHelpHtml(live.help, 'data-help-staff')}</div><div class="cols" style="margin-top:14px">${staffNoticeHtml(live.notices)}${staffPollHtml(live.poll)}</div>` : ''}
     <div class="cols" style="margin-top:14px">
       <div class="card"><h3>${icon('qr', 'sm')} QR Code de check-in</h3><p>Exiba na entrada. O check-in só funciona a até 150 m do bar, então salve a localização estando no local.</p>
@@ -1768,6 +1795,13 @@ app.addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b || b.hasAttribute('data-ok') || b.hasAttribute('data-cancel')) return;
   try {
+    if (b.dataset.quick) {
+      const f = $('form[data-form="message"]'); if (!f || b.disabled) return;
+      const draft = f.text.value;
+      b.disabled = true; setTimeout(() => { b.disabled = false; }, 3000);
+      f.text.value = b.dataset.quick; f.requestSubmit(); f.text.value = draft;
+      return;
+    }
     if (b.dataset.mode) { localStorage.setItem('lm_onboarded', '1'); authMode = b.dataset.mode; return authRender(); }
     if (b.dataset.view) { $('.match-screen')?.remove(); return await renderView(b.dataset.view); }
     if (b.dataset.venue) { currentVenue = b.dataset.venue; return await renderView('venue'); }
@@ -1834,6 +1868,13 @@ app.addEventListener('click', async e => {
         case 'finance-csv': { if (!adminFin) return; const c = x => (Number(x || 0) / 100).toFixed(2).replace('.', ','), q = x => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"'; const rows = [['Data', 'Bar', 'Bebida', 'Quem enviou', 'Quem recebeu', 'Preço do bar', 'Nossa parte (' + adminFin.feePct + '%)', 'Cliente pagou', 'Pagamento', 'Pago no app', 'Status']].concat(adminFin.orders.map(o => [new Date(o.createdAt).toLocaleString('pt-BR'), o.venue, o.product, o.from, o.to, c(o.barCents), c(o.feeCents), c(o.totalCents), o.method, o.paid ? 'sim' : 'não', o.status])); const blob = new Blob(['\ufeff' + rows.map(r => r.map(q).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'localmatchs-financeiro-' + new Date().toISOString().slice(0, 10) + '.csv'; document.body.appendChild(a); a.click(); a.remove(); return; }
         case 'subscribe': return withBusy(b, async () => { const r = await rpc('billing.subscription'); if (r.url) window.location.href = r.url; });
         case 'cancel-subscription': if (!(await ask('Cancelar assinatura?', 'A cobrança recorrente deste bar será cancelada no Mercado Pago.', 'Cancelar assinatura', true))) return; await rpc('billing.cancelSubscription'); toast('Cancelamento solicitado.'); return renderBar();
+        case 'night-report': return sheet(`<h2>Relatório da noite</h2><p class="lead" style="white-space:pre-line">${esc(nightReport)}</p><button class="btn" data-action="share-report">Compartilhar</button>`);
+        case 'share-report':
+          try {
+            if (navigator.share) await navigator.share({ text: nightReport });
+            else { await navigator.clipboard.writeText(nightReport); toast('Relatório copiado.'); }
+          } catch (err) { if (err.name !== 'AbortError') toast('Não foi possível compartilhar.', true); }
+          return;
         case 'chat-menu': return chatMenu();
         case 'unmatch': closeSheet(); if (!(await ask('Desfazer match?', 'A conversa será encerrada para vocês dois.', 'Desfazer', true))) return; await rpc('social.unmatch', { matchId: activeMatch }); activeMatch = null; toast('Match desfeito.'); return renderView('matches');
         case 'block-from-chat': closeSheet(); if (!chatPerson || !chatPerson.id) throw new Error('Match indisponível.'); if (!(await ask('Bloquear ' + chatPerson.name + '?', 'Vocês não vão mais se ver no app e a conversa será encerrada.', 'Bloquear', true))) return; await rpc('social.block', { targetId: chatPerson.id }); activeMatch = null; toast('Usuário bloqueado.'); return renderView('matches');
@@ -1899,7 +1940,7 @@ app.addEventListener('submit', async e => {
   try {
     switch (type) {
       case 'login': return await afterAuth(await rpc('auth.login', { email: b.email, password: b.password, remember: f.remember.checked }));
-      case 'register': if (!f.terms.checked) throw new Error('Aceite os termos para continuar.'); return await afterAuth(await rpc('auth.register', Object.assign({}, b, { remember: true })));
+      case 'register': if (!f.terms.checked) throw new Error('Aceite os termos para continuar.'); return await afterAuth(await rpc('auth.register', Object.assign({}, b, { birthDate: isoBirth(b.birthDate), remember: true })));
       case 'verify': return await loginComplete(await rpc('auth.verifyEmail', { email: verifyEmail, code: b.code, remember: true }));
       case 'forgot': await rpc('auth.requestReset', { email: b.email }); authMode = 'reset'; authRender(); return toast('Se o e-mail estiver cadastrado, o código chega em instantes.');
       case 'reset': await rpc('auth.resetPassword', b); authMode = 'login'; authRender(); return toast('Senha alterada. Entre com a nova senha.');
@@ -1981,6 +2022,11 @@ app.addEventListener('change', e => {
   }
 });
 app.addEventListener('input', e => {
+  if (e.target.hasAttribute('data-venue-search')) { venueQuery = e.target.value; filterVenues(); }
+  if (e.target.dataset && e.target.dataset.mask === 'date') {
+    const d = e.target.value.replace(/\D/g, '').slice(0, 8);
+    e.target.value = d.replace(/(\d{2})(\d)/, '$1/$2').replace(/(\d{2}\/\d{2})(\d)/, '$1/$2');
+  }
   if (e.target.dataset && e.target.dataset.mask === 'cpf') {
     const d = e.target.value.replace(/\D/g, '').slice(0, 11);
     e.target.value = d.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2');

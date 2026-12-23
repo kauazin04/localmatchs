@@ -781,3 +781,7 @@ body.is-plus .sup-opt{color:#ddd6fe}
 .pay-opts.plus-pay{grid-template-columns:repeat(2,1fr)}
 .plus-pay .pay-opt .pay-ic{background:var(--plus-soft);color:#a78bfa}
 .plus-pay .pay-opt:has(input:checked){border-color:var(--plus);background:#8b5cf614;box-shadow:0 0 0 3px #8b5cf622}
+
+.quick{display:flex;gap:8px;overflow-x:auto;flex:none;padding:8px 12px 0;scrollbar-width:none;background:var(--bg)}
+.quick button{flex:none;min-height:40px;padding:8px 14px;border-radius:999px;background:var(--surface2);border:1px solid var(--line2);font-size:13px;white-space:nowrap}
+.quick button:disabled{opacity:.5}
